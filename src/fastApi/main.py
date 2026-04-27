@@ -40,13 +40,15 @@ app.add_middleware(
     allow_origins=[
         "http://localhost:5173",
         "http://127.0.0.1:5173",
-        "https://resume-redacter-wnf2.vercel.app"
+        "https://resume-redacter-wnf2.vercel.app",
     ],
+    allow_origin_regex=r"https://.*\.vercel\.app",
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
     expose_headers=["Content-Disposition"],
 )
+
 
 nlp = spacy.load("en_core_web_sm")
 
