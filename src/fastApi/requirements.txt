@@ -1,0 +1,2 @@
+pip install spacy unstructured fastapi uvicorn python-multipart pymupdf "unstructured[pdf]" "unstructured[docx]" python-docx reportlab pillow docx2pdf
+python -m spacy download en_core_web_sm 
