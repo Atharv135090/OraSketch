@@ -9,7 +9,10 @@ from unstructured.partition.docx import partition_docx
 from copy import deepcopy
 from docx.enum.text import WD_COLOR_INDEX
 from docx.shared import RGBColor
-from docx2pdf import convert
+from docx.shared import Inches
+from docx.enum.text import WD_ALIGN_PARAGRAPH
+
+
 
 
 
@@ -37,11 +40,12 @@ app.add_middleware(
     allow_origins=[
         "http://localhost:5173",
         "http://127.0.0.1:5173",
-        "https://resume-redacter-wnf2.vercel.app/"
+        "https://resume-redacter-wnf2.vercel.app"
     ],
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
+    expose_headers=["Content-Disposition"],
 )
 
 nlp = spacy.load("en_core_web_sm")
@@ -350,16 +354,6 @@ def redact_pdf_file(pdf_path: str, pii_items: list[str]) -> io.BytesIO:
     doc.close()
     return output
 
-def convert_docx_to_pdf_stream(docx_path: str) -> io.BytesIO:
-    pdf_path = "cleaned_redacted.pdf"
-    convert(docx_path, pdf_path)
-
-    with open(pdf_path, "rb") as f:
-        pdf_bytes = f.read()
-
-    output = io.BytesIO(pdf_bytes)
-    output.seek(0)
-    return output
 
 
 def redact_paragraph_preserve_format(paragraph, pii_items: list[str]) -> None:
@@ -436,7 +430,7 @@ def redact_docx_tables(tables, pii_items: list[str]) -> None:
                 redact_docx_tables(cell.tables, pii_items)
 
 
-def redact_docx_file(docx_path: str, pii_items: list[str]) -> str:
+def redact_docx_file(docx_path: str, pii_items: list[str], watermark_bytes: bytes | None) -> str:
     doc = Document(docx_path)
 
     redact_docx_paragraphs(doc.paragraphs, pii_items)
@@ -449,9 +443,12 @@ def redact_docx_file(docx_path: str, pii_items: list[str]) -> str:
         redact_docx_paragraphs(section.footer.paragraphs, pii_items)
         redact_docx_tables(section.footer.tables, pii_items)
 
+        add_docx_watermark_to_section(section, watermark_bytes)
+
     cleaned_path = "cleaned_redacted.docx"
     doc.save(cleaned_path)
     return cleaned_path
+
 
 def make_watermark_overlay_pdf(
     page_width: float,
@@ -499,6 +496,41 @@ def add_angled_watermark_to_pdf(
     doc.close()
     return output
 
+def build_docx_watermark_stream(watermark_bytes: bytes | None) -> io.BytesIO | None:
+    if watermark_bytes:
+        img = Image.open(io.BytesIO(watermark_bytes)).convert("RGBA")
+    elif os.path.exists(LOGO_PATH):
+        img = Image.open(LOGO_PATH).convert("RGBA")
+    else:
+        return None
+
+    r, g, b, alpha = img.split()
+    grey = Image.merge("RGB", (r, g, b)).convert("L")
+    grey_rgb = Image.merge("RGB", (grey, grey, grey))
+
+    faint_alpha = alpha.point(lambda px: int(px * 0.18))
+    final_img = Image.merge("RGBA", (*grey_rgb.split(), faint_alpha))
+
+    output = io.BytesIO()
+    final_img.save(output, format="PNG")
+    output.seek(0)
+    return output
+
+
+def add_docx_watermark_to_section(section, watermark_bytes: bytes | None) -> None:
+    watermark_stream = build_docx_watermark_stream(watermark_bytes)
+    if watermark_stream is None:
+        return
+
+    header = section.header
+    if header.is_linked_to_previous:
+        header.is_linked_to_previous = False
+
+    paragraph = header.add_paragraph()
+    paragraph.alignment = WD_ALIGN_PARAGRAPH.CENTER
+
+    run = paragraph.add_run()
+    run.add_picture(watermark_stream, width=Inches(5.8))
 
 
 #Route
@@ -520,6 +552,8 @@ async def parse_resume(file: UploadFile = File(...),imageSend:UploadFile| None=F
     with open(tmp_path, "wb") as f:
         f.write(contents)
 
+    cleaned_docx_path=None
+
     try:
         # Extract text via unstructured
         if is_pdf:
@@ -537,19 +571,32 @@ async def parse_resume(file: UploadFile = File(...),imageSend:UploadFile| None=F
 
         pii_items = [i for i in ([name, email, phone] + links) if i]
 
-        #Clean text
+                #Clean text
         cleaned_text = clean_text(text, pii_items)
 
-        #Rebuild as PDF via ReportLab
-        output_stream = rebuild_pdf_with_reportlab(cleaned_text,watermark)
+        if is_pdf:
+            output_stream = rebuild_pdf_with_reportlab(cleaned_text, watermark)
+            media_type = "application/pdf"
+            download_name = "redacted_rebuilt.pdf"
+        else:
+            watermark_bytes = watermark if watermark else None
+            cleaned_docx_path = redact_docx_file(tmp_path, pii_items, watermark_bytes)
+
+            with open(cleaned_docx_path, "rb") as f:
+                output_stream = io.BytesIO(f.read())
+
+            output_stream.seek(0)
+            media_type = "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+            download_name = "redacted_rebuilt.docx"
 
         return StreamingResponse(
             output_stream,
-            media_type="application/pdf",
+            media_type=media_type,
             headers={
-                "Content-Disposition": "attachment; filename=redacted_rebuilt.pdf"
+                "Content-Disposition": f"attachment; filename={download_name}"
             },
         )
+
 
     except Exception as e:
         print("Error occurred:", e)
@@ -558,6 +605,10 @@ async def parse_resume(file: UploadFile = File(...),imageSend:UploadFile| None=F
     finally:
         if os.path.exists(tmp_path):
             os.remove(tmp_path)
+
+        if cleaned_docx_path and os.path.exists(cleaned_docx_path):
+            os.remove(cleaned_docx_path)
+
 
 
 @app.post("/parse-original")     
@@ -572,13 +623,15 @@ async def parseReconstruct(file:UploadFile=File(...),imageSend:UploadFile|None=F
     if not is_pdf and not is_docx:
         raise HTTPException(status_code=400, detail="Unsupported file type. Upload a PDF or DOCX.")
 
-    # Write temp file
     tmp_path = "temp.pdf" if is_pdf else "temp.docx"
     with open(tmp_path, "wb") as f:
         f.write(contents)
 
+    cleaned_docx_path = None
+
     try:
-        # Extract text via unstructured
+        watermark_bytes = watermark if watermark else None
+
         if is_pdf:
             elements = partition(filename="temp.pdf")
         else:
@@ -586,41 +639,48 @@ async def parseReconstruct(file:UploadFile=File(...),imageSend:UploadFile|None=F
 
         text = "\n".join([el.text for el in elements if hasattr(el, "text") and el.text])
 
-        #Extract PII
-        name   = extract_name(text)
-        email  = extract_email(text)
-        phone  = extract_phone(text)
-        links  = extract_links(text)
+        name = extract_name(text)
+        email = extract_email(text)
+        phone = extract_phone(text)
+        links = extract_links(text)
 
         pii_items = [i for i in ([name, email, phone] + links) if i]
 
 
-        watermark_bytes = watermark if watermark else None
-
         if is_pdf:
-         redacted_pdf = redact_pdf_file(tmp_path, pii_items)
-         output_stream = add_angled_watermark_to_pdf(redacted_pdf, watermark_bytes)
+            redacted_pdf = redact_pdf_file(tmp_path, pii_items)
+            output_stream = add_angled_watermark_to_pdf(redacted_pdf, watermark_bytes)
+            media_type = "application/pdf"
+            download_name = "redacted_original.pdf"
         else:
-         cleaned_docx_path = redact_docx_file(tmp_path, pii_items)
-         pdf_stream = convert_docx_to_pdf_stream(cleaned_docx_path)
-         output_stream = add_angled_watermark_to_pdf(pdf_stream, watermark_bytes)
+            cleaned_docx_path = redact_docx_file(tmp_path, pii_items, watermark_bytes)
 
+            with open(cleaned_docx_path, "rb") as f:
+                output_stream = io.BytesIO(f.read())
+
+            output_stream.seek(0)
+            media_type = "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+            download_name = "redacted_original.docx"
 
         return StreamingResponse(
             output_stream,
-            media_type="application/pdf",
+            media_type=media_type,
             headers={
-                "Content-Disposition": "attachment; filename=redacted_original.pdf"
+                "Content-Disposition": f"attachment; filename={download_name}"
             },
         )
-    
     except Exception as e:
-     print('Error occured',e)
-     raise HTTPException(status_code=500,detail=str(e))
-    
+        print("Error occured", e)
+        raise HTTPException(status_code=500, detail=str(e))
+
     finally:
         if os.path.exists(tmp_path):
             os.remove(tmp_path)
+
+        if cleaned_docx_path and os.path.exists(cleaned_docx_path):
+            os.remove(cleaned_docx_path)
+
+
      
 
        

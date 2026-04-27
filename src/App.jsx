@@ -1,4 +1,4 @@
-import React, { useRef, useState } from "react";
+import { useRef, useState } from "react";
 import { motion, AnimatePresence } from "framer-motion";
 import { UploadCloud, Loader2, AlertCircle, CheckCircle, ToggleLeft, ToggleRight } from "lucide-react";
 
@@ -6,8 +6,11 @@ const MAX_FILE_SIZE_BYTES = 5 * 1024 * 1024;
 const MIN_FILE_SIZE_BYTES = 1024;
 const API_BASE_URL = (import.meta.env.VITE_FASTAPI_URL || "http://localhost:8000").replace(/\/$/, "");
 
-const getDownloadFileName = (contentDisposition) => {
+const getDownloadFileName = (contentDisposition, originalFileName) => {
   if (!contentDisposition) {
+    if (originalFileName?.toLowerCase().endsWith(".docx")) {
+      return "redacted_resume.docx";
+    }
     return "redacted_resume.pdf";
   }
 
@@ -17,8 +20,16 @@ const getDownloadFileName = (contentDisposition) => {
   }
 
   const match = contentDisposition.match(/filename="?([^"]+)"?/i);
-  return match?.[1] || "redacted_resume.pdf";
+  if (match?.[1]) {
+    return match[1];
+  }
+
+  if (originalFileName?.toLowerCase().endsWith(".docx")) {
+    return "redacted_resume.docx";
+  }
+  return "redacted_resume.pdf";
 };
+
 
 function App() {
   const [reconstructPDF, setReconstructPDF] = useState(false);
@@ -113,16 +124,23 @@ function App() {
 
       const blob = await res.blob();
       const url = window.URL.createObjectURL(blob);
-      const downloadFileName = getDownloadFileName(res.headers.get("content-disposition"));
+      const downloadFileName = getDownloadFileName(
+      res.headers.get("content-disposition"),
+      file.name
+);
+
 
       const a = document.createElement("a");
       a.href = url;
       a.download = downloadFileName;
       document.body.appendChild(a);
       a.click();
-      a.remove();
+a.remove();
 
-      window.URL.revokeObjectURL(url);
+setTimeout(() => {
+  window.URL.revokeObjectURL(url);
+}, 1000);
+
       setSuccess("File processed successfully.");
     } catch (err) {
       setError(err.message || "Something went wrong.");

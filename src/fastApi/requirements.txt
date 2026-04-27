@@ -7,4 +7,3 @@ python-docx
 reportlab
 pillow
 unstructured[docx,pdf]
-docx2pdf
