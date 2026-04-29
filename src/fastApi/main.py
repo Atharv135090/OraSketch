@@ -1,10 +1,11 @@
-from fastapi import FastAPI, UploadFile, File
+from fastapi import FastAPI, UploadFile, File,Form
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi import HTTPException
 from fastapi.responses import StreamingResponse
 from unstructured.partition.auto import partition
 from unstructured.partition.docx import partition_docx
 
+from passlib.context import CryptContext
 
 from copy import deepcopy
 from docx.enum.text import WD_COLOR_INDEX
@@ -12,9 +13,10 @@ from docx.shared import RGBColor
 from docx.shared import Inches
 from docx.enum.text import WD_ALIGN_PARAGRAPH
 
+from pydantic import EmailStr
 
-
-
+from dotenv import load_dotenv
+load_dotenv()
 
 from PIL import Image, ImageOps
 from reportlab.lib.utils import ImageReader
@@ -27,6 +29,7 @@ from reportlab.lib.units import mm
 from reportlab.lib import colors
 from reportlab.pdfgen import canvas as rl_canvas
 
+import psycopg
 import fitz
 import re
 import os
@@ -51,6 +54,8 @@ app.add_middleware(
 
 
 nlp = spacy.load("en_core_web_sm")
+
+pwd_context=CryptContext(schemes=['bcrypt'],deprecated='auto')
 
 LOGO_PATH = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "..", "public", "logo.png"))
 
@@ -535,6 +540,16 @@ def add_docx_watermark_to_section(section, watermark_bytes: bytes | None) -> Non
     run.add_picture(watermark_stream, width=Inches(5.8))
 
 
+def create_hashed_password(password:str):
+    return pwd_context.hash(password)
+
+
+
+def verify_hashed_password(password_send:str,password_hashed:str):
+  return  pwd_context.verify(password_send,password_hashed)
+
+
+
 #Route
 
 @app.post("/parse")
@@ -610,6 +625,73 @@ async def parse_resume(file: UploadFile = File(...),imageSend:UploadFile| None=F
 
         if cleaned_docx_path and os.path.exists(cleaned_docx_path):
             os.remove(cleaned_docx_path)
+
+@app.post('/login')
+async def login_into_account(email:EmailStr=Form(...),password:str=Form(...)):
+    with psycopg.connect(
+    dbname=os.getenv("POSTGRES_DATABASE"),
+    user=os.getenv("POSTGRES_USER"),
+    password=os.getenv("POSTGRES_PASSWORD"),
+    host=os.getenv("POSTGRES_HOST"),
+    port=os.getenv("POSTGRES_PORT"),
+    sslmode="require",
+) as dbConnection:
+
+        with dbConnection.cursor() as cur:
+            cur.execute("SELECT email,password FROM profile_parsing_users WHERE email =%s",(email,))
+            user=cur.fetchone()
+
+    if not user:
+        raise HTTPException(status_code=401,detail='Invalid email')   
+
+    email_of_user,password_of_user=user
+
+    if not verify_hashed_password(password,password_of_user):
+        raise HTTPException(status_code=401,detail='Invalid password') 
+        
+    return "message:Data received"
+@app.post("/signup")
+async def createAccount(name:str=Form(...),email:EmailStr=Form(...),phone:str=Form(...),password:str=Form(...),image:UploadFile=File(None)):
+    try:
+        with psycopg.connect(
+            dbname=os.getenv("POSTGRES_DATABASE"),
+            user=os.getenv("POSTGRES_USER"),
+            password=os.getenv("POSTGRES_PASSWORD"),
+            host=os.getenv("POSTGRES_HOST"),
+            port=os.getenv("POSTGRES_PORT"),
+            sslmode="require",
+        ) as dbConnection:
+            with dbConnection.cursor() as cur:
+                cur.execute(
+                    "SELECT name,email,phone FROM profile_parsing_users WHERE email=%s OR phone=%s",
+                    (email, phone)
+                )
+                user = cur.fetchone()
+
+                if user:
+                    raise HTTPException(status_code=409, detail="Credentials already taken")
+                
+                print("PASSWORD:", password)
+                print("TYPE:", type(password))
+                print("LEN:", len(password.encode()))
+
+                hashed_password = create_hashed_password(password)
+                image_path = None
+
+                cur.execute(
+                    "INSERT INTO profile_parsing_users(name,email,phone,password,image) VALUES(%s,%s,%s,%s,%s)",
+                    (name, email, phone, hashed_password, image_path)
+                )
+                dbConnection.commit()
+
+        return {"message": "Account Created"}
+
+    except Exception as e:
+     print("SIGNUP ERROR:", repr(e))
+     raise HTTPException(status_code=500, detail=str(e))
+
+
+
 
 
 

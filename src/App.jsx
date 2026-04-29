@@ -1,6 +1,8 @@
 import { useRef, useState } from "react";
 import { motion, AnimatePresence } from "framer-motion";
 import { UploadCloud, Loader2, AlertCircle, CheckCircle, ToggleLeft, ToggleRight } from "lucide-react";
+import SignUp from "./components/signUp";
+import Login from "./components/login";
 
 const MAX_FILE_SIZE_BYTES = 5 * 1024 * 1024;
 const MIN_FILE_SIZE_BYTES = 1024;
@@ -652,6 +654,8 @@ setTimeout(() => {
             )}
           </AnimatePresence>
         </motion.div>
+        <SignUp />
+        <Login />
       </div>
     </>
   );
