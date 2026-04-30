@@ -63,15 +63,24 @@ function ResumeDisplay() {
                     --red-text: #fca5a5;
                 }
 
+                body {
+                    margin: 0;
+                    background: var(--dark);
+                }
+
                 .rd-page {
                     min-height: 100vh;
-                    padding: 3rem 2rem;
+                    padding: 0;
                     font-family: 'Manrope', system-ui, sans-serif;
                     background:
                         radial-gradient(ellipse 70% 50% at 50% 0%, rgba(232,160,48,0.07) 0%, transparent 65%),
                         linear-gradient(160deg, #0d0700 0%, #060300 60%, #000000 100%);
                     position: relative;
                     overflow: hidden;
+                }
+
+                .rd-body {
+                    padding: 2rem 2rem 3rem;
                 }
 
                 .rd-glow-strip {
@@ -230,9 +239,34 @@ function ResumeDisplay() {
                     50%      { opacity: 1;   transform: scale(1.06); }
                 }
 
+                /* Download button */
+                .rd-download-btn {
+                    display: inline-flex;
+                    align-items: center;
+                    gap: 6px;
+                    margin-top: 8px;
+                    padding: 6px 18px;
+                    background: linear-gradient(135deg, var(--gold-dim), var(--gold));
+                    color: #1a0a00;
+                    border: none;
+                    border-radius: 50px;
+                    font-family: 'Manrope', system-ui, sans-serif;
+                    font-size: 0.75rem;
+                    font-weight: 700;
+                    letter-spacing: 0.03em;
+                    cursor: pointer;
+                    transition: all 0.3s ease;
+                    box-shadow: 0 2px 12px rgba(232,160,48,0.25);
+                }
+                .rd-download-btn:hover {
+                    transform: translateY(-1px);
+                    background: linear-gradient(135deg, var(--gold), var(--gold-bright));
+                    box-shadow: 0 4px 20px rgba(232,160,48,0.4);
+                }
+
                 @media (max-width: 640px) {
                     .separation { grid-template-columns: 1fr; }
-                    .rd-page { padding: 2rem 1rem; }
+                    .rd-body { padding: 1.5rem 1rem; }
                 }
             `}</style>
 
@@ -241,6 +275,7 @@ function ResumeDisplay() {
                 <div className="rd-glow rd-glow-one" />
                 <div className="rd-glow rd-glow-two" />
 
+                <div className="rd-body">
                 <div className="rd-content">
                     <div className="rd-heading">
                         <p className="rd-eyebrow">Your Documents</p>
@@ -254,8 +289,8 @@ function ResumeDisplay() {
                                 ? resumes.map((e) => (
                                     <div className="rd-item" key={e.id}>
                                         <a href={e.masked_resumes}> {e.masked_resumes.split("/").pop()}</a>
-                                        <button onClick={() => handleDownload(e.masked_resumes)}>
-                                            Download
+                                        <button className="rd-download-btn" onClick={() => handleDownload(e.masked_resumes)}>
+                                            ↓ Download
                                         </button>
 
 
@@ -274,8 +309,8 @@ function ResumeDisplay() {
                                 ? resumes.map((e) => (
                                     <div className="rd-item" key={e.id}>
                                         <a href={e.unmasked_resumes}> {e.unmasked_resumes.split("/").pop()}</a>
-                                        <button onClick={() => handleDownload(e.unmasked_resumes)}>
-                                            Download
+                                        <button className="rd-download-btn" onClick={() => handleDownload(e.unmasked_resumes)}>
+                                            ↓ Download
                                         </button>
 
                                     </div>
@@ -286,6 +321,7 @@ function ResumeDisplay() {
                     </div>
 
                     {error && <div className="rd-error">{error}</div>}
+                </div>
                 </div>
             </div>
         </>

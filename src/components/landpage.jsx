@@ -4,24 +4,24 @@ import { useNavigate } from "react-router-dom";
 
 
 function LandPage() {
-    const navigate = useNavigate();
-const token = localStorage.getItem("access_token");
-const isLoggedIn = !!token;
+  const navigate = useNavigate();
+  const token = localStorage.getItem("access_token");
+  const isLoggedIn = !!token;
 
-function handleResumeUpload(){
+  function handleResumeUpload() {
     if (isLoggedIn) {
-    navigate("/upload");
-  } else {
-    navigate("/signup");
+      navigate("/upload");
+    } else {
+      navigate("/signup");
+    }
   }
-}
-function handleGetStarted(){
-  if (isLoggedIn) {
-    navigate("/upload");
-  } else {
-    navigate("/signup");
+  function handleGetStarted() {
+    if (isLoggedIn) {
+      navigate("/upload");
+    } else {
+      navigate("/signup");
+    }
   }
-}
 
 
 
@@ -29,7 +29,7 @@ function handleGetStarted(){
     <>
       <link rel="preconnect" href="https://fonts.googleapis.com" />
       <link rel="preconnect" href="https://fonts.gstatic.com" crossOrigin="true" />
-      <link href='https://fonts.googleapis.com/css2?family=ABeeZee:ital@0;1&family=DM+Sans:ital,opsz,wght@0,9..40,100..1000;1,9..40,100..1000&family=Jost:ital,wght@0,100..900;1,100..900&family=Manrope:wght@200..800&family=Outfit:wght@100..900&family=Quicksand:wght@300..700&display=swap' rel="stylesheet" />
+      <link href='https://fonts.googleapis.com/css2?family=ABeeZee:ital@0;1&family=DM+Sans:ital,opsz,wght@0,9..40,100..1000;1,9..40,100..1000&family=Inter:wght@300;400;500;600;700;800&family=Jost:ital,wght@0,100..900;1,100..900&family=Manrope:wght@200..800&family=Outfit:wght@100..900&family=Quicksand:wght@300..700&display=swap' rel="stylesheet" />
 
       <style>{`
       *{
@@ -80,23 +80,69 @@ function handleGetStarted(){
         }
 
         .hero-text {
-          font-family: 'Aeonik', 'Outfit', 'Manrope', system-ui, sans-serif;
+          font-family: 'Inter', system-ui, sans-serif;
           font-size: 3.5rem;
-          font-weight: 800;
+          font-weight: 500;
           color: #ffffff;
           margin: 0;
           line-height: 1.1;
-          letter-spacing: -0.02em;
+          letter-spacing: 0.01em;
           max-width: 600px;
           opacity: 0;
           animation: fadeUp 0.75s ease 0.15s forwards;
         }
 
         .hero-text .accent {
-          color: #e8a030;
+          color: transparent;
+          -webkit-text-stroke: 1.5px #ffe55c;
           text-shadow:
-            0 0 40px rgba(232, 160, 48, 0.4),
-            0 0 80px rgba(232, 160, 48, 0.15);
+            0 0 10px rgba(255, 229, 92, 0.6),
+            0 0 20px rgba(255, 120, 0, 0.8),
+            0 0 40px rgba(255, 80, 0, 0.6),
+            0 0 80px rgba(255, 0, 0, 0.4);
+          animation: textNeonGlow 2.5s ease-in-out infinite alternate;
+        }
+
+        @keyframes textNeonGlow {
+          0% {
+            text-shadow:
+              0 0 10px rgba(255, 229, 92, 0.6),
+              0 0 20px rgba(255, 120, 0, 0.8),
+              0 0 40px rgba(255, 80, 0, 0.6),
+              0 0 80px rgba(255, 0, 0, 0.4);
+          }
+          100% {
+            text-shadow:
+              0 0 15px rgba(255, 229, 92, 0.8),
+              0 0 30px rgba(255, 120, 0, 1),
+              0 0 50px rgba(255, 80, 0, 0.8),
+              0 0 100px rgba(255, 0, 0, 0.6);
+          }
+        }
+
+        .hero-icon-wrapper {
+          position: relative;
+          display: inline-block;
+        }
+
+        .hero-icon {
+          position: absolute;
+          width: 2.4rem;
+          height: 2.4rem;
+          top: -1.9rem;
+          left: -1.6rem;
+          transform: scale(1.5);
+          pointer-events: none;
+          filter:
+            drop-shadow(0 0 8px rgba(232, 160, 48, 0.8))
+            drop-shadow(0 0 20px rgba(232, 160, 48, 0.5))
+            drop-shadow(0 0 40px rgba(232, 160, 48, 0.3));
+          animation: iconGlow 2.5s ease-in-out infinite alternate;
+        }
+
+        @keyframes iconGlow {
+          0%   { filter: drop-shadow(0 0 8px rgba(232,160,48,0.8)) drop-shadow(0 0 20px rgba(232,160,48,0.5)) drop-shadow(0 0 40px rgba(232,160,48,0.3)); }
+          100% { filter: drop-shadow(0 0 12px rgba(232,160,48,1)) drop-shadow(0 0 30px rgba(232,160,48,0.7)) drop-shadow(0 0 60px rgba(232,160,48,0.4)); }
         }
 
         .subhero-text {
@@ -195,7 +241,7 @@ function handleGetStarted(){
         <Navbar />
         <div className="content-wrapper">
           <h1 className="hero-text">
-            Resume <span className="accent">Redactor</span>
+            <span className="hero-icon-wrapper"><img src="/logo.png" alt="" className="hero-icon" />R</span>esume <span className="accent">Redactor</span>
           </h1>
           <p className="subhero-text">Censor details or Construct ATS Friendly Resumes</p>
           <div className="cta-row">

@@ -71,10 +71,39 @@ function Login() {
 
         * {
           box-sizing: border-box;
+          margin:0;
+          padding:0;
         }
 
-        .btm{
-        display:flex;}
+        .btm {
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            gap: 6px;
+            margin-top: 16px;
+        }
+        .btm p {
+            color: var(--pu-muted);
+            font-size: 0.82rem;
+            font-weight: 400;
+            margin: 0;
+        }
+        .btm button {
+            background: none;
+            border: none;
+            color: var(--pu-primary);
+            font-family: 'Manrope', system-ui, sans-serif;
+            font-size: 0.82rem;
+            font-weight: 700;
+            cursor: pointer;
+            padding: 0;
+            transition: color 0.3s ease, text-shadow 0.3s ease;
+            letter-spacing: 0.01em;
+        }
+        .btm button:hover {
+            color: #ffcc66;
+            text-shadow: 0 0 12px rgba(255,170,0,0.4);
+        }
 
         .login-page {
           min-height: 100vh;
@@ -389,9 +418,9 @@ function Login() {
               )}
             </button>
 
-            <div class="btm">
-                <p>Dont have an Account</p>
-                <button onClick={handleSignIn}>Create One</button>
+            <div className="btm">
+                <p>Don't have an Account?</p>
+                <button type="button" onClick={handleSignIn}>Create One</button>
             </div>
 
             {loginError && (

@@ -93,8 +93,34 @@ navigate('/login')
                     background: var(--dark);
                 }
                 
-                .btm{
-                display:flex;
+                .btm {
+                    display: flex;
+                    align-items: center;
+                    justify-content: center;
+                    gap: 6px;
+                    margin-top: 8px;
+                }
+                .btm p {
+                    color: var(--muted);
+                    font-size: 0.82rem;
+                    font-weight: 400;
+                    margin: 0;
+                }
+                .btm button {
+                    background: none;
+                    border: none;
+                    color: var(--gold);
+                    font-family: 'Manrope', system-ui, sans-serif;
+                    font-size: 0.82rem;
+                    font-weight: 700;
+                    cursor: pointer;
+                    padding: 0;
+                    transition: color 0.3s ease, text-shadow 0.3s ease;
+                    letter-spacing: 0.01em;
+                }
+                .btm button:hover {
+                    color: var(--gold-bright);
+                    text-shadow: 0 0 12px rgba(232,160,48,0.4);
                 }
 
                 .su-page {
@@ -415,9 +441,9 @@ navigate('/login')
                             {isSubmitting ? <Loader size={18} className="su-icon-loading" /> : null}
                             <span>Create Account</span>
                         </button>
-                        <div class='btm'>
+                        <div className='btm'>
                             <p>Have an Account?</p>
-                            <button onClick={handleLogin}>Login</button>
+                            <button type="button" onClick={handleLogin}>Login</button>
                         </div>
 
                         {signupCredentialsError && (
