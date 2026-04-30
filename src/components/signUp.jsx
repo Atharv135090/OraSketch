@@ -1,9 +1,11 @@
 import React, { useState } from 'react'
 import { useForm } from 'react-hook-form'
 import { Loader } from 'lucide-react';
+import { useNavigate } from 'react-router-dom';
 
 function SignUp() {
-    const[signupCredentialsError,setSignupCredentialsError]=useState('')
+    const navigate=useNavigate()
+    const [signupCredentialsError, setSignupCredentialsError] = useState('')
     const [imgName, setImageName] = useState('');
 
     const {
@@ -13,13 +15,18 @@ function SignUp() {
         formState: { errors, isSubmitting }
     } = useForm();
 
+
+    const handleLogin=()=>{
+navigate('/login')
+
+    }
     async function submitting(e) {
         const formData = new FormData();
         formData.append('name', e.name)
         formData.append('email', e.email)
         formData.append('phone', e.phone)
         formData.append('password', e.password)
-        
+
         if (e.image?.[0]) {
             formData.append('image', e.image[0])
         }
@@ -39,10 +46,12 @@ function SignUp() {
             throw new Error(message);
         }
         else {
-            console.log(
-                "Data sent successfully"
-            )
-        }
+    const data = await res.json();
+    localStorage.setItem("access_token", data.access_token);
+    setSignupCredentialsError('')
+    navigate("/upload");
+}
+
     }
 
     async function handleClick() {
@@ -59,356 +68,361 @@ function SignUp() {
             <link rel="preconnect" href="https://fonts.googleapis.com" />
             <link rel="preconnect" href="https://fonts.gstatic.com" crossOrigin="anonymous" />
             <link
-                href="https://fonts.googleapis.com/css2?family=Outfit:wght@300;400;500;600;700;800&display=swap"
+                href="https://fonts.googleapis.com/css2?family=Outfit:wght@300;400;500;600;700;800&family=Manrope:wght@200..800&display=swap"
                 rel="stylesheet"
             />
 
             <style>{`
                 :root {
-                    --pu-bg: #080808;
-                    --pu-panel: rgba(10, 10, 10, 0.9);
-                    --pu-accent-1: #f59e0b; /* Amber */
-                    --pu-accent-2: #8b5cf6; /* Violet */
-                    --pu-text: #e8edf2;
-                    --pu-muted: rgba(232, 237, 242, 0.72);
-                    --pu-red-bg: #1a0505;
-                    --pu-red-border: #ef4444;
-                    --pu-red-text: #fca5a5;
-                    --pu-green-bg: #051a0d;
-                    --pu-green-border: #22c55e;
-                    --pu-green-text: #86efac;
+                    --gold: #e8a030;
+                    --gold-dim: #c47f1a;
+                    --gold-bright: #f5b848;
+                    --dark: #080400;
+                    --panel: rgba(14, 9, 2, 0.92);
+                    --text: #f0ece4;
+                    --muted: rgba(240, 236, 228, 0.45);
+                    --red-bg: #1a0505;
+                    --red-border: rgba(239, 68, 68, 0.5);
+                    --red-text: #fca5a5;
                 }
 
-                * {
-                    box-sizing: border-box;
-                }
+                * { box-sizing: border-box; }
 
                 body {
                     margin: 0;
-                    background: var(--pu-bg);
+                    background: var(--dark);
+                }
+                
+                .btm{
+                display:flex;
                 }
 
-                .pu-page {
+                .su-page {
                     min-height: 100vh;
-                    position: relative;
-                    overflow: hidden;
                     display: flex;
                     align-items: center;
                     justify-content: center;
                     padding: 24px;
-                    font-family: 'Aeonik', 'Outfit', sans-serif;
-                    background: var(--pu-bg);
+                    font-family: 'Manrope', system-ui, sans-serif;
+                    background:
+                        radial-gradient(ellipse 70% 50% at 50% 0%, rgba(232,160,48,0.07) 0%, transparent 65%),
+                        radial-gradient(ellipse 50% 40% at 80% 90%, rgba(180,100,10,0.05) 0%, transparent 60%),
+                        linear-gradient(160deg, #0d0700 0%, #060300 60%, #000000 100%);
+                    position: relative;
+                    overflow: hidden;
                 }
 
-                .pu-glow {
+                /* Ambient glow orbs — match landing page warmth */
+                .su-glow {
                     position: absolute;
-                    width: 24rem;
-                    height: 24rem;
                     border-radius: 999px;
-                    filter: blur(120px);
+                    filter: blur(110px);
                     pointer-events: none;
-                    animation: puPulse 4s ease-in-out infinite;
+                    animation: suPulse 5s ease-in-out infinite;
+                }
+                .su-glow-one {
+                    width: 28rem; height: 28rem;
+                    top: -8%; left: -10%;
+                    background: rgba(232, 160, 48, 0.07);
+                }
+                .su-glow-two {
+                    width: 22rem; height: 22rem;
+                    bottom: -8%; right: -8%;
+                    background: rgba(180, 100, 10, 0.06);
+                    animation-delay: 2s;
                 }
 
-                .pu-glow-one {
-                    top: 12%;
-                    left: 12%;
-                    background: rgba(245, 158, 11, 0.1);
+                /* Top glow strip — matches landing page exactly */
+                .su-glow-strip {
+                    position: absolute;
+                    top: 0; left: 50%;
+                    transform: translateX(-50%);
+                    width: 55%; max-width: 500px;
+                    height: 1px;
+                    background: linear-gradient(90deg, transparent, var(--gold-dim) 20%, var(--gold-bright) 50%, var(--gold-dim) 80%, transparent);
+                    box-shadow: 0 0 24px rgba(232,160,48,0.4), 0 0 60px rgba(232,160,48,0.12);
+                    z-index: 0;
                 }
 
-                .pu-glow-two {
-                    right: 12%;
-                    bottom: 12%;
-                    background: rgba(139, 92, 246, 0.1);
-                    animation-delay: 1s;
-                }
-
-                .pu-card {
+                .su-card {
                     position: relative;
                     z-index: 2;
                     width: 100%;
-                    max-width: 460px;
-                    padding: 32px;
-                    border-radius: 24px;
-                    background: var(--pu-panel);
-                    backdrop-filter: blur(18px);
-                    border: 1px solid rgba(245, 158, 11, 0.45);
+                    max-width: 440px;
+                    padding: 36px 32px;
+                    border-radius: 4px;
+                    background: var(--panel);
+                    backdrop-filter: blur(20px);
+                    border: 1px solid rgba(232, 160, 48, 0.18);
                     box-shadow:
-                        0 0 50px -15px rgba(245, 158, 11, 0.25),
-                        inset 0 0 0 1px rgba(255,255,255,0.04);
+                        0 0 0 1px rgba(255,255,255,0.03) inset,
+                        0 8px 60px rgba(0,0,0,0.6),
+                        0 0 40px rgba(232,160,48,0.06);
+                    animation: suFadeUp 0.7s ease forwards;
                 }
 
-                .pu-header {
+                /* Thin gold top-border accent on card */
+                .su-card::before {
+                    content: '';
+                    position: absolute;
+                    top: 0; left: 10%; right: 10%;
+                    height: 1px;
+                    background: linear-gradient(90deg, transparent, rgba(232,160,48,0.6), transparent);
+                }
+
+                .su-header {
                     text-align: center;
-                    margin-bottom: 24px;
+                    margin-bottom: 28px;
                 }
 
-                .pu-eyebrow {
-                    margin: 0 0 8px;
-                    font-size: 12px;
+                .su-eyebrow {
+                    margin: 0 0 6px;
+                    font-size: 0.68rem;
                     letter-spacing: 0.22em;
                     text-transform: uppercase;
-                    color: var(--pu-accent-1);
+                    color: var(--gold);
                     font-weight: 700;
                 }
 
-                .pu-title {
+                .su-title {
                     margin: 0;
-                    font-size: 32px;
-                    line-height: 1.05;
-                    color: var(--pu-text);
+                    font-family: 'Aeonik', 'Outfit', 'Manrope', sans-serif;
+                    font-size: 2.2rem;
                     font-weight: 800;
+                    color: var(--text);
+                    line-height: 1.05;
+                    letter-spacing: -0.02em;
                 }
 
-                .pu-form {
+                .su-form {
                     display: flex;
                     flex-direction: column;
-                    gap: 16px;
+                    gap: 14px;
                 }
 
-                .pu-input {
+                /* Inputs */
+                .su-input {
                     width: 100%;
-                    padding: 14px 16px;
+                    padding: 13px 18px;
                     background: rgba(255, 255, 255, 0.03);
-                    border: 1px solid rgba(255, 255, 255, 0.05);
-                    border-radius: 12px;
-                    color: var(--pu-text);
-                    font-family: inherit;
-                    font-size: 15px;
+                    border: 1px solid rgba(255, 255, 255, 0.07);
+                    border-radius: 50px;
+                    color: var(--text);
+                    font-family: 'Manrope', system-ui, sans-serif;
+                    font-size: 0.9rem;
+                    font-weight: 400;
                     transition: all 0.3s ease;
                 }
-
-                .pu-input::placeholder {
-                    color: var(--pu-muted);
+                .su-input::placeholder {
+                    color: var(--muted);
                     text-transform: capitalize;
                 }
-
-                .pu-input:focus {
+                .su-input:focus {
                     outline: none;
-                    background: rgba(245, 158, 11, 0.08);
-                    border-color: rgba(245, 158, 11, 0.5);
-                    box-shadow: 
-                        0 0 20px rgba(245, 158, 11, 0.25),
-                        inset 0 0 10px rgba(245, 158, 11, 0.15);
+                    background: rgba(232, 160, 48, 0.05);
+                    border-color: rgba(232, 160, 48, 0.45);
+                    box-shadow: 0 0 0 3px rgba(232,160,48,0.08), 0 0 16px rgba(232,160,48,0.12);
                 }
 
-                .pu-btn {
+                /* Profile picture button — matches cta-secondary from landing */
+                .su-btn-pfp {
                     width: 100%;
-                    padding: 16px;
-                    background: rgba(139, 92, 246, 0.08);
-                    border: 1px solid rgba(139, 92, 246, 0.4);
-                    border-radius: 16px;
-                    color: var(--pu-accent-2);
-                    font-family: inherit;
-                    font-size: 12px;
-                    font-weight: 700;
-                    letter-spacing: 0.1em;
-                    text-transform: uppercase;
+                    padding: 13px 18px;
+                    background: transparent;
+                    color: rgba(255, 255, 255, 0.6);
+                    border: 1px solid rgba(255, 255, 255, 0.12);
+                    border-radius: 50px;
+                    font-family: 'Manrope', system-ui, sans-serif;
+                    font-size: 0.88rem;
+                    font-weight: 500;
+                    letter-spacing: 0.03em;
                     cursor: pointer;
                     transition: all 0.3s ease;
                     display: flex;
-                    flex-direction: column;
                     align-items: center;
                     justify-content: center;
-                    gap: 4px;
-                    box-shadow: 
-                        0 0 12px rgba(139, 92, 246, 0.15),
-                        inset 0 0 8px rgba(139, 92, 246, 0.1);
+                    gap: 8px;
+                }
+                .su-btn-pfp:hover {
+                    border-color: rgba(255, 255, 255, 0.3);
+                    background: rgba(255, 255, 255, 0.04);
+                    color: rgba(255, 255, 255, 0.9);
+                    transform: translateY(-1px);
+                }
+                .su-filename {
+                    font-size: 0.8rem;
+                    color: var(--gold);
+                    font-weight: 600;
+                    max-width: 180px;
+                    overflow: hidden;
+                    text-overflow: ellipsis;
+                    white-space: nowrap;
                 }
 
-                .pu-btn:hover {
-                    background: rgba(139, 92, 246, 0.15);
-                    border-color: rgba(139, 92, 246, 0.7);
-                    box-shadow: 
-                        0 0 25px rgba(139, 92, 246, 0.35),
-                        inset 0 0 15px rgba(139, 92, 246, 0.2);
-                    text-shadow: 0 0 8px rgba(139, 92, 246, 0.6);
-                }
-
-                .pu-btn-submit {
-                    background: rgba(245, 158, 11, 0.08);
-                    border-color: rgba(245, 158, 11, 0.4);
-                    color: var(--pu-accent-1);
-                    box-shadow: 
-                        0 0 12px rgba(245, 158, 11, 0.15),
-                        inset 0 0 8px rgba(245, 158, 11, 0.1);
-                    flex-direction: row;
+                /* Submit button — matches cta-primary from landing */
+                .su-btn-submit {
+                    width: 100%;
+                    padding: 14px 2.2rem;
+                    margin-top: 4px;
+                    background: linear-gradient(135deg, var(--gold-dim), var(--gold));
+                    color: #1a0a00;
+                    border: none;
+                    border-radius: 50px;
+                    font-family: 'Manrope', system-ui, sans-serif;
+                    font-size: 0.88rem;
+                    font-weight: 800;
+                    letter-spacing: 0.05em;
+                    cursor: pointer;
+                    transition: all 0.3s ease;
+                    display: flex;
+                    align-items: center;
+                    justify-content: center;
                     gap: 10px;
+                    box-shadow:
+                        0 4px 20px rgba(232, 160, 48, 0.3),
+                        0 1px 0 rgba(255,255,255,0.15) inset;
                 }
-
-                .pu-btn-submit:hover:not(:disabled) {
-                    background: rgba(245, 158, 11, 0.15);
-                    border-color: rgba(245, 158, 11, 0.7);
-                    box-shadow: 
-                        0 0 25px rgba(245, 158, 11, 0.35),
-                        inset 0 0 15px rgba(245, 158, 11, 0.2);
-                    text-shadow: 0 0 8px rgba(245, 158, 11, 0.6);
+                .su-btn-submit:hover:not(:disabled) {
+                    transform: translateY(-2px);
+                    background: linear-gradient(135deg, var(--gold), var(--gold-bright));
+                    box-shadow:
+                        0 8px 32px rgba(232, 160, 48, 0.45),
+                        0 1px 0 rgba(255,255,255,0.15) inset;
                 }
-
-                .pu-btn-submit:disabled {
-                    opacity: 0.5;
+                .su-btn-submit:disabled {
+                    opacity: 0.55;
                     cursor: not-allowed;
                 }
 
-                .pu-watermark-filename {
-                    color: var(--pu-text);
-                    font-size: 13px;
+                /* Error messages */
+                .su-error {
+                    margin-top: 6px;
+                    padding: 10px 16px;
+                    border-radius: 50px;
+                    background: var(--red-bg);
+                    border: 1px solid var(--red-border);
+                    color: var(--red-text);
+                    font-size: 0.78rem;
                     font-weight: 500;
-                    letter-spacing: normal;
-                    text-transform: none;
-                    text-shadow: none;
-                }
-
-                .pu-message {
-                    margin-top: 4px;
-                    display: flex;
-                    align-items: flex-start;
-                    gap: 12px;
-                    padding: 12px 16px;
-                    border-radius: 12px;
-                }
-
-                .pu-message p {
-                    margin: 0;
-                    font-size: 13px;
                     line-height: 1.4;
+                }
+
+                .su-credentials-error {
+                    padding: 12px 16px;
+                    border-radius: 50px;
+                    background: var(--red-bg);
+                    border: 1px solid var(--red-border);
+                    color: var(--red-text);
+                    font-size: 0.82rem;
                     font-weight: 500;
+                    text-align: center;
                 }
 
-                .pu-message-error {
-                    background: var(--pu-red-bg);
-                    border: 1px solid var(--pu-red-border);
-                    box-shadow:
-                        inset 0 0 20px rgba(239, 68, 68, 0.18),
-                        0 0 20px rgba(239, 68, 68, 0.14);
-                    color: var(--pu-red-text);
+                .su-hidden-input { display: none !important; }
+
+                .su-icon-loading {
+                    color: #1a0a00;
+                    animation: suSpin 1s linear infinite;
                 }
 
-                .pu-hidden-input {
-                    display: none !important;
-                }
-
-                .pu-icon-loading {
-                    color: var(--pu-accent-1);
-                    filter: drop-shadow(0 0 15px rgba(245, 158, 11, 0.5));
-                    animation: puSpin 1s linear infinite;
-                }
-
-                @keyframes puSpin {
+                @keyframes suSpin {
                     from { transform: rotate(0deg); }
-                    to { transform: rotate(360deg); }
+                    to   { transform: rotate(360deg); }
                 }
-
-                @keyframes puPulse {
-                    0%, 100% { transform: scale(1); opacity: 0.7; }
-                    50% { transform: scale(1.08); opacity: 1; }
+                @keyframes suPulse {
+                    0%, 100% { opacity: 0.7; transform: scale(1); }
+                    50%      { opacity: 1;   transform: scale(1.06); }
+                }
+                @keyframes suFadeUp {
+                    from { opacity: 0; transform: translateY(20px); }
+                    to   { opacity: 1; transform: translateY(0); }
                 }
 
                 @media (max-width: 640px) {
-                    .pu-page { padding: 18px; }
-                    .pu-card { padding: 24px; }
-                    .pu-title { font-size: 26px; }
+                    .su-page { padding: 16px; }
+                    .su-card { padding: 28px 20px; }
+                    .su-title { font-size: 1.8rem; }
                 }
             `}</style>
 
-            <div className="pu-page">
-                <div className="pu-glow pu-glow-one" />
-                <div className="pu-glow pu-glow-two" />
+            <div className="su-page">
+                <div className="su-glow-strip" />
+                <div className="su-glow su-glow-one" />
+                <div className="su-glow su-glow-two" />
 
-                <div className="pu-card">
-                    <div className="pu-header">
-                        <p className="pu-eyebrow">Join Us</p>
-                        <h1 className="pu-title">Sign Up</h1>
+                <div className="su-card">
+                    <div className="su-header">
+                        <p className="su-eyebrow">Join Us</p>
+                        <h1 className="su-title">Sign Up</h1>
                     </div>
 
-                    <form action="POST" onSubmit={handleSubmit(submitting)} className="pu-form">
+                    <form action="POST" onSubmit={handleSubmit(submitting)} className="su-form">
                         <div>
-                            <input className="pu-input" placeholder='name' type='text' {...register('name', {
-                                required: { value: true, message: "This is a required field" }, minLength: { value: 3, message: "Name should be longer than 3 letters" }, maxLength: {
-                                    value: 20, message: "Name cant exceed 20 characters"
-                                }, pattern: { value: /^[A-Za-z]+$/, message: "No special characters allowed for username" }
-                            })}></input>
-                            {errors.name && (
-                                <div className="pu-message pu-message-error">
-                                    <p>{errors.name.message}</p>
-                                </div>
-                            )}
+                            <input className="su-input" placeholder='name' type='text' {...register('name', {
+                                required: { value: true, message: "This is a required field" },
+                                minLength: { value: 3, message: "Name should be longer than 3 letters" },
+                                maxLength: { value: 20, message: "Name can't exceed 20 characters" },
+                                pattern: { value: /^[A-Za-z]+$/, message: "No special characters allowed for username" }
+                            })} />
+                            {errors.name && <div className="su-error">{errors.name.message}</div>}
                         </div>
 
                         <div>
-                            <input className="pu-input" placeholder='email' type='email' {...register('email', {
-                                required: { value: true, message: "Email is required" }, pattern: {
-                                    value: /^[^\s@]+@[^\s@]+\.[^\s@]+$/, message: "Please enter a valid email"
-                                }
-                            })}></input>
-                            {errors.email && (
-                                <div className="pu-message pu-message-error">
-                                    <p>{errors.email.message}</p>
-                                </div>
-                            )}
+                            <input className="su-input" placeholder='email' type='email' {...register('email', {
+                                required: { value: true, message: "Email is required" },
+                                pattern: { value: /^[^\s@]+@[^\s@]+\.[^\s@]+$/, message: "Please enter a valid email" }
+                            })} />
+                            {errors.email && <div className="su-error">{errors.email.message}</div>}
                         </div>
 
                         <div>
-                            <input className="pu-input" placeholder='phone' type='tel' {...register('phone', {
-                                required: { value: true, message: "Phone is required" }, pattern: {
-                                    value: /^(\+91[-\s]?)?[6-9]\d{4}[-\s]?\d{5}$/,
-                                    message: "Please enter appropriate phone number"
-                                }
-                            })}></input>
-                            {errors.phone && (
-                                <div className="pu-message pu-message-error">
-                                    <p>{errors.phone.message}</p>
-                                </div>
-                            )}
+                            <input className="su-input" placeholder='phone' type='tel' {...register('phone', {
+                                required: { value: true, message: "Phone is required" },
+                                pattern: { value: /^(\+91[-\s]?)?[6-9]\d{4}[-\s]?\d{5}$/, message: "Please enter appropriate phone number" }
+                            })} />
+                            {errors.phone && <div className="su-error">{errors.phone.message}</div>}
                         </div>
 
                         <div>
-                            <input className="pu-input" placeholder='password' type='password' {...register('password', { required: { value: true, message: "Please enter password" }, minLength: { value: 6, message: "Password must be at least 6 letters long" } ,maxLength: { value: 72, message: "Password must be 72 characters or fewer" }})}>
-                            </input>
-                            {errors.password && (
-                                <div className="pu-message pu-message-error">
-                                    <p>{errors.password.message}</p>
-                                </div>
-                            )}
+                            <input className="su-input" placeholder='password' type='password' {...register('password', {
+                                required: { value: true, message: "Please enter password" },
+                                minLength: { value: 6, message: "Password must be at least 6 letters long" },
+                                maxLength: { value: 72, message: "Password must be 72 characters or fewer" }
+                            })} />
+                            {errors.password && <div className="su-error">{errors.password.message}</div>}
                         </div>
 
                         <div>
-                            <button type='button' className="pu-btn" onClick={handleClick}>
+                            <button type='button' className="su-btn-pfp" onClick={handleClick}>
                                 <span>Add profile picture</span>
-                                {imgName && <span className="pu-watermark-filename">{imgName}</span>}
+                                {imgName && <span className="su-filename">{imgName}</span>}
                             </button>
-
-                            <input type='file' id="pfp" className="pu-hidden-input" accept='image/*' {...register('image', {
+                            <input type='file' id="pfp" className="su-hidden-input" accept='image/*' {...register('image', {
                                 validate: (e) => {
                                     const file = e?.[0]
-                                    const allowedTypes = ["image/jpeg",
-                                        "image/png",
-                                        "image/webp"]
+                                    const allowedTypes = ["image/jpeg", "image/png", "image/webp"]
                                     if (file) {
-                                        if (file.size <= 400000 && allowedTypes.includes(file.type)) {
-                                            return true;
-                                        }
-                                        else {
-                                            return "File should be an image with size less than 400KB";
-                                        }
+                                        if (file.size <= 400000 && allowedTypes.includes(file.type)) return true;
+                                        else return "File should be an image with size less than 400KB";
                                     }
-                                    else {
-                                        return true;
-                                    }
+                                    else return true;
                                 }
-                            })}></input>
-                            {errors.image && (
-                                <div className="pu-message pu-message-error">
-                                    <p>{errors.image.message}</p>
-                                </div>
-                            )}
+                            })} />
+                            {errors.image && <div className="su-error">{errors.image.message}</div>}
                         </div>
 
-                        <button type="submit" className="pu-btn pu-btn-submit" disabled={isSubmitting} >
-                            {isSubmitting ? <Loader size={20} className="pu-icon-loading" /> : null}
+                        <button type="submit" className="su-btn-submit" disabled={isSubmitting}>
+                            {isSubmitting ? <Loader size={18} className="su-icon-loading" /> : null}
                             <span>Create Account</span>
                         </button>
-                        {signupCredentialsError && <div>{signupCredentialsError}</div>}
+                        <div class='btm'>
+                            <p>Have an Account?</p>
+                            <button onClick={handleLogin}>Login</button>
+                        </div>
+
+                        {signupCredentialsError && (
+                            <div className="su-credentials-error">{signupCredentialsError}</div>
+                        )}
                     </form>
                 </div>
             </div>

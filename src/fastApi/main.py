@@ -1,4 +1,5 @@
-from fastapi import FastAPI, UploadFile, File,Form
+from fastapi import FastAPI, UploadFile, File,Form,Depends
+from fastapi.security import HTTPBearer,HTTPAuthorizationCredentials
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi import HTTPException
 from fastapi.responses import StreamingResponse
@@ -6,6 +7,13 @@ from unstructured.partition.auto import partition
 from unstructured.partition.docx import partition_docx
 
 from passlib.context import CryptContext
+
+from jose import jwt,JWTError
+
+from azure.storage.blob import BlobServiceClient,ContentSettings
+
+
+from datetime import datetime, timedelta, timezone
 
 from copy import deepcopy
 from docx.enum.text import WD_COLOR_INDEX
@@ -35,8 +43,15 @@ import re
 import os
 import io
 import spacy
+import tempfile
 from docx import Document
 
+security=HTTPBearer()
+blob_service=BlobServiceClient.from_connection_string(os.getenv("AZURE_STORAGE_CONNECTION_STRING"))
+UNMASKED_CONTAINER=os.getenv("AZURE_STORAGE_UNMASKED_CONTAINER_NAME")
+MASKED_CONTAINER=os.getenv("AZURE_STORAGE_MASKED_CONTAINER_NAME")
+JWT_SECRET=os.getenv("JWT_SECRET")
+JWT_ALGORITHM="HS256"
 app = FastAPI()
 app.add_middleware(
     CORSMiddleware,
@@ -62,6 +77,114 @@ LOGO_PATH = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "..", 
 
 
 # ── Helpers 
+
+def normalize_filename(filename: str) -> str:
+    safe_name = os.path.basename(filename or "").strip()
+    return safe_name.replace(" ", "_")
+
+
+def create_temp_file_path(suffix: str) -> str:
+    fd, path = tempfile.mkstemp(suffix=suffix)
+    os.close(fd)
+    return path
+
+
+def build_unmasked_blob_name(user_id: int | str, filename: str) -> str:
+    safe_name = normalize_filename(filename)
+    return f"users/{user_id}/resumes/{safe_name}"
+
+
+def build_masked_blob_name(user_id: int | str, filename: str) -> str:
+    safe_name = normalize_filename(filename)
+    return f"users/{user_id}/resumes/masked_{safe_name}"
+
+def upload_bytes_to_container(container_name: str, blob_name: str, data: bytes, content_type: str) -> str:
+    blob_client = blob_service.get_blob_client(container=container_name, blob=blob_name)
+
+    try:
+     blob_client.upload_blob(
+        data,
+        overwrite=True,
+        content_settings=ContentSettings(content_type=content_type),
+     )
+     return blob_client.url
+    
+    except Exception as e:
+        raise HTTPException(status_code=401,detail=str(e))
+
+
+def insert_resume_urls(user_id: int | str, masked_url: str, unmasked_url: str) -> int:
+    with psycopg.connect(
+        dbname=os.getenv("POSTGRES_DATABASE"),
+        user=os.getenv("POSTGRES_USER"),
+        password=os.getenv("POSTGRES_PASSWORD"),
+        host=os.getenv("POSTGRES_HOST"),
+        port=os.getenv("POSTGRES_PORT"),
+        sslmode="require",
+    ) as dbConnection:
+        with dbConnection.cursor() as cur:
+            cur.execute(
+                """
+                INSERT INTO profile_parsing_resumes (user_id, masked_resumes, unmasked_resumes)
+                VALUES (%s, %s, %s)
+                RETURNING id
+                """,
+                (user_id, masked_url, unmasked_url),
+            )
+            inserted_id = cur.fetchone()[0]
+            dbConnection.commit()
+            return inserted_id
+
+
+def create_access_token(user_id: int, email: str):
+    payload = {
+        "sub": str(user_id),
+        "email": email,
+        "exp": datetime.now(timezone.utc) + timedelta(days=5),
+    }
+    return jwt.encode(payload, JWT_SECRET, algorithm=JWT_ALGORITHM)
+
+def get_current_user(credentials: HTTPAuthorizationCredentials = Depends(security)):
+    token = credentials.credentials
+
+    try:
+        payload = jwt.decode(token, JWT_SECRET, algorithms=[JWT_ALGORITHM])
+    except JWTError:
+        raise HTTPException(status_code=401, detail="Invalid or expired token")
+
+    user_id = payload.get("sub")
+    if not user_id:
+        raise HTTPException(status_code=401, detail="Invalid token")
+
+    try:
+        with psycopg.connect(
+            dbname=os.getenv("POSTGRES_DATABASE"),
+            user=os.getenv("POSTGRES_USER"),
+            password=os.getenv("POSTGRES_PASSWORD"),
+            host=os.getenv("POSTGRES_HOST"),
+            port=os.getenv("POSTGRES_PORT"),
+            sslmode="require",
+        ) as dbConnection:
+            with dbConnection.cursor() as cur:
+                cur.execute(
+                    "SELECT auth_tkn, email FROM profile_parsing_users WHERE id = %s",
+                    (user_id,)
+                )
+                user = cur.fetchone()
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))
+
+    if not user:
+        raise HTTPException(status_code=401, detail="User not found")
+
+    stored_token, email = user
+
+    if not stored_token or stored_token != token:
+        raise HTTPException(status_code=401, detail="Session expired or logged out")
+
+    return {"user_id": user_id, "email": email}
+
+
 
 def extract_name(text: str) -> str | None:
     lines = [l.strip() for l in text.split("\n") if l.strip()]
@@ -452,7 +575,7 @@ def redact_docx_file(docx_path: str, pii_items: list[str], watermark_bytes: byte
 
         add_docx_watermark_to_section(section, watermark_bytes)
 
-    cleaned_path = "cleaned_redacted.docx"
+    cleaned_path = create_temp_file_path(".docx")
     doc.save(cleaned_path)
     return cleaned_path
 
@@ -552,8 +675,56 @@ def verify_hashed_password(password_send:str,password_hashed:str):
 
 #Route
 
+@app.post("/logout")
+async def logout(current_user=Depends(get_current_user)):
+    user_id = current_user["user_id"]
+
+    try:
+        with psycopg.connect(
+            dbname=os.getenv("POSTGRES_DATABASE"),
+            user=os.getenv("POSTGRES_USER"),
+            password=os.getenv("POSTGRES_PASSWORD"),
+            host=os.getenv("POSTGRES_HOST"),
+            port=os.getenv("POSTGRES_PORT"),
+            sslmode="require",
+        ) as dbConnection:
+            with dbConnection.cursor() as cur:
+                cur.execute(
+                    "UPDATE profile_parsing_users SET auth_tkn = NULL WHERE id = %s",
+                    (user_id,)
+                )
+                dbConnection.commit()
+
+        return {"message": "Logged out successfully"}
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))
+
+
+@app.get("/resumes")
+async def get_user_resumes(current_user=Depends(get_current_user)):
+    user_id=current_user['user_id']
+
+    try:
+        with psycopg.connect(dbname=os.getenv("POSTGRES_DATABASE"),
+            user=os.getenv("POSTGRES_USER"),
+            password=os.getenv("POSTGRES_PASSWORD"),
+            host=os.getenv("POSTGRES_HOST"),
+            port=os.getenv("POSTGRES_PORT"),
+            sslmode="require") as dbConnection:
+            with dbConnection.cursor() as cur:
+                cur.execute('SELECT id,masked_resumes,unmasked_resumes FROM profile_parsing_resumes WHERE user_id=%s ORDER BY id DESC',(user_id,))
+                rows=cur.fetchall()
+    except Exception as e:
+        raise HTTPException(status_code=500,detail=str(e)) 
+
+    return {
+        "resumes":[{'id':row[0],'masked_resumes':row[2],'unmasked_resumes':row[1]} for row in rows]
+    }           
+
+
 @app.post("/parse")
-async def parse_resume(file: UploadFile = File(...),imageSend:UploadFile| None=File(None)):
+async def parse_resume(file: UploadFile = File(...),imageSend:UploadFile| None=File(None),current_user = Depends(get_current_user)):
+    user_id=current_user["user_id"]
     contents = await file.read()
     filename = file.filename or ""
     watermark=await imageSend.read() if imageSend else None
@@ -563,9 +734,24 @@ async def parse_resume(file: UploadFile = File(...),imageSend:UploadFile| None=F
 
     if not is_pdf and not is_docx:
         raise HTTPException(status_code=400, detail="Unsupported file type. Upload a PDF or DOCX.")
+    
+    content_type = (
+    "application/pdf"
+    if is_pdf
+    else "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+         )
+
+    unmasked_blob_name = build_unmasked_blob_name(user_id, filename)
+    unmasked_url = upload_bytes_to_container(
+     UNMASKED_CONTAINER,
+     unmasked_blob_name,
+     contents,
+     content_type,
+    )
+
 
     # Write temp file
-    tmp_path = "temp.pdf" if is_pdf else "temp.docx"
+    tmp_path = create_temp_file_path(".pdf" if is_pdf else ".docx")
     with open(tmp_path, "wb") as f:
         f.write(contents)
 
@@ -574,9 +760,9 @@ async def parse_resume(file: UploadFile = File(...),imageSend:UploadFile| None=F
     try:
         # Extract text via unstructured
         if is_pdf:
-            elements = partition(filename="temp.pdf")
+            elements = partition(filename=tmp_path)
         else:
-            elements = partition_docx(filename="temp.docx")
+            elements = partition_docx(filename=tmp_path)
 
         text = "\n".join([el.text for el in elements if hasattr(el, "text") and el.text])
 
@@ -606,6 +792,25 @@ async def parse_resume(file: UploadFile = File(...),imageSend:UploadFile| None=F
             media_type = "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
             download_name = "redacted_rebuilt.docx"
 
+
+        if is_pdf:
+           masked_bytes = output_stream.getvalue()
+        else:
+          with open(cleaned_docx_path, "rb") as f:
+           masked_bytes = f.read()
+
+        masked_blob_name = build_masked_blob_name(user_id, filename)
+        masked_url = upload_bytes_to_container(
+           MASKED_CONTAINER,
+           masked_blob_name,
+           masked_bytes,
+           content_type,
+               )
+        download_name = os.path.basename(masked_blob_name)
+
+        resume_row_id = insert_resume_urls(user_id, masked_url, unmasked_url)
+   
+
         return StreamingResponse(
             output_stream,
             media_type=media_type,
@@ -627,29 +832,52 @@ async def parse_resume(file: UploadFile = File(...),imageSend:UploadFile| None=F
             os.remove(cleaned_docx_path)
 
 @app.post('/login')
-async def login_into_account(email:EmailStr=Form(...),password:str=Form(...)):
-    with psycopg.connect(
-    dbname=os.getenv("POSTGRES_DATABASE"),
-    user=os.getenv("POSTGRES_USER"),
-    password=os.getenv("POSTGRES_PASSWORD"),
-    host=os.getenv("POSTGRES_HOST"),
-    port=os.getenv("POSTGRES_PORT"),
-    sslmode="require",
-) as dbConnection:
+async def login_into_account(email: EmailStr = Form(...), password: str = Form(...)):
+    try:
+        with psycopg.connect(
+            dbname=os.getenv("POSTGRES_DATABASE"),
+            user=os.getenv("POSTGRES_USER"),
+            password=os.getenv("POSTGRES_PASSWORD"),
+            host=os.getenv("POSTGRES_HOST"),
+            port=os.getenv("POSTGRES_PORT"),
+            sslmode="require",
+        ) as dbConnection:
 
-        with dbConnection.cursor() as cur:
-            cur.execute("SELECT email,password FROM profile_parsing_users WHERE email =%s",(email,))
-            user=cur.fetchone()
+            with dbConnection.cursor() as cur:
+                cur.execute(
+                    "SELECT id,email,password FROM profile_parsing_users WHERE email = %s",
+                    (email,)
+                )
+                user = cur.fetchone()
 
-    if not user:
-        raise HTTPException(status_code=401,detail='Invalid email')   
+            if not user:
+                raise HTTPException(status_code=401, detail='Invalid email')
 
-    email_of_user,password_of_user=user
+            user_id, email_of_user, password_of_user = user
 
-    if not verify_hashed_password(password,password_of_user):
-        raise HTTPException(status_code=401,detail='Invalid password') 
-        
-    return "message:Data received"
+            if not verify_hashed_password(password, password_of_user):
+                raise HTTPException(status_code=401, detail='Invalid password')
+
+            token = create_access_token(user_id, email_of_user)
+
+            with dbConnection.cursor() as cur:
+                cur.execute(
+                    "UPDATE profile_parsing_users SET auth_tkn = %s WHERE id = %s",
+                    (token, user_id),
+                )
+            dbConnection.commit()
+
+            return {
+                "access_token": token,
+                "token_type": "bearer",
+                "user_id": user_id,
+            }
+
+    except Exception as e:
+        raise HTTPException(status_code=400, detail=str(e))
+
+ 
+ 
 @app.post("/signup")
 async def createAccount(name:str=Form(...),email:EmailStr=Form(...),phone:str=Form(...),password:str=Form(...),image:UploadFile=File(None)):
     try:
@@ -679,12 +907,25 @@ async def createAccount(name:str=Form(...),email:EmailStr=Form(...),phone:str=Fo
                 image_path = None
 
                 cur.execute(
-                    "INSERT INTO profile_parsing_users(name,email,phone,password,image) VALUES(%s,%s,%s,%s,%s)",
+                    "INSERT INTO profile_parsing_users(name,email,phone,password,image) VALUES(%s,%s,%s,%s,%s) RETURNING id",
                     (name, email, phone, hashed_password, image_path)
                 )
+                user_id=cur.fetchone()[0]
+                token = create_access_token(user_id, email)
+
+                cur.execute(
+                 "UPDATE profile_parsing_users SET auth_tkn = %s WHERE id = %s",
+                  (token, user_id),
+                     )
                 dbConnection.commit()
 
-        return {"message": "Account Created"}
+        return {
+    "message": "Account Created",
+    "access_token": token,
+    "token_type": "bearer",
+    "user_id": user_id,
+}
+
 
     except Exception as e:
      print("SIGNUP ERROR:", repr(e))
@@ -696,7 +937,8 @@ async def createAccount(name:str=Form(...),email:EmailStr=Form(...),phone:str=Fo
 
 
 @app.post("/parse-original")     
-async def parseReconstruct(file:UploadFile=File(...),imageSend:UploadFile|None=File(None)):
+async def parseReconstruct(file:UploadFile=File(...),imageSend:UploadFile|None=File(None),current_user=Depends(get_current_user)):
+    user_id=current_user['user_id']
     contents=await file.read()
     filename = file.filename or ""
     watermark=await imageSend.read() if imageSend else None
@@ -706,8 +948,22 @@ async def parseReconstruct(file:UploadFile=File(...),imageSend:UploadFile|None=F
 
     if not is_pdf and not is_docx:
         raise HTTPException(status_code=400, detail="Unsupported file type. Upload a PDF or DOCX.")
+    
+    content_type = (
+    "application/pdf"
+    if is_pdf
+    else "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+         )
 
-    tmp_path = "temp.pdf" if is_pdf else "temp.docx"
+    unmasked_blob_name = build_unmasked_blob_name(user_id, filename)
+    unmasked_url = upload_bytes_to_container(
+     UNMASKED_CONTAINER,
+     unmasked_blob_name,
+     contents,
+     content_type,
+    )
+
+    tmp_path = create_temp_file_path(".pdf" if is_pdf else ".docx")
     with open(tmp_path, "wb") as f:
         f.write(contents)
 
@@ -717,9 +973,9 @@ async def parseReconstruct(file:UploadFile=File(...),imageSend:UploadFile|None=F
         watermark_bytes = watermark if watermark else None
 
         if is_pdf:
-            elements = partition(filename="temp.pdf")
+            elements = partition(filename=tmp_path)
         else:
-            elements = partition_docx(filename="temp.docx")
+            elements = partition_docx(filename=tmp_path)
 
         text = "\n".join([el.text for el in elements if hasattr(el, "text") and el.text])
 
@@ -746,6 +1002,23 @@ async def parseReconstruct(file:UploadFile=File(...),imageSend:UploadFile|None=F
             media_type = "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
             download_name = "redacted_original.docx"
 
+        if is_pdf:
+           masked_bytes = output_stream.getvalue()
+        else:
+          with open(cleaned_docx_path, "rb") as f:
+           masked_bytes = f.read()
+
+        masked_blob_name = build_masked_blob_name(user_id, filename)
+        masked_url = upload_bytes_to_container(
+           MASKED_CONTAINER,
+           masked_blob_name,
+           masked_bytes,
+           content_type,
+               )
+        download_name = os.path.basename(masked_blob_name)
+
+        resume_row_id = insert_resume_urls(user_id, masked_url, unmasked_url)    
+
         return StreamingResponse(
             output_stream,
             media_type=media_type,
@@ -753,6 +1026,8 @@ async def parseReconstruct(file:UploadFile=File(...),imageSend:UploadFile|None=F
                 "Content-Disposition": f"attachment; filename={download_name}"
             },
         )
+    
+        
     except Exception as e:
         print("Error occured", e)
         raise HTTPException(status_code=500, detail=str(e))

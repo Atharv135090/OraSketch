@@ -12,3 +12,5 @@ passlib[bcrypt]
 psycopg[binary]
 bcrypt==4.0.1
 python-dotenv
+azure-storage-blob
+python-jose
