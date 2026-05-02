@@ -4,16 +4,14 @@ function ResumeDisplay() {
     const [resumes, setResumes] = useState([]);
     const [error, setError] = useState('');
 
-    function handleDownload(url) {
-        const fileName = url.split("/").pop();
+   function handleDownload(url) {
+    const a = document.createElement("a");
+    a.href = url;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+}
 
-        const a = document.createElement("a");
-        a.href = url;
-        a.download = fileName;
-        document.body.appendChild(a);
-        a.click();
-        a.remove();
-    }
 
 
     useEffect(() => {
@@ -276,52 +274,55 @@ function ResumeDisplay() {
                 <div className="rd-glow rd-glow-two" />
 
                 <div className="rd-body">
-                <div className="rd-content">
-                    <div className="rd-heading">
-                        <p className="rd-eyebrow">Your Documents</p>
-                        <h1 className="rd-title">My Resumes</h1>
-                    </div>
+                    <div className="rd-content">
+                        <div className="rd-heading">
+                            <p className="rd-eyebrow">Your Documents</p>
+                            <h1 className="rd-title">My Resumes</h1>
 
-                    <div className="separation">
-                        <div className="rd-col">
-                            <p className="rd-col-title">Masked Resumes</p>
-                            {resumes && resumes.length > 0
-                                ? resumes.map((e) => (
-                                    <div className="rd-item" key={e.id}>
-                                        <a href={e.masked_resumes}> {e.masked_resumes.split("/").pop()}</a>
-                                        <button className="rd-download-btn" onClick={() => handleDownload(e.masked_resumes)}>
-                                            ↓ Download
-                                        </button>
-
-
-
-                                    </div>
-
-
-                                ))
-                                : <p className="rd-empty">No masked resumes yet</p>
-                            }
                         </div>
 
-                        <div className="rd-col">
-                            <p className="rd-col-title">Unmasked Resumes</p>
-                            {resumes && resumes.length > 0
-                                ? resumes.map((e) => (
-                                    <div className="rd-item" key={e.id}>
-                                        <a href={e.unmasked_resumes}> {e.unmasked_resumes.split("/").pop()}</a>
-                                        <button className="rd-download-btn" onClick={() => handleDownload(e.unmasked_resumes)}>
-                                            ↓ Download
-                                        </button>
+                        <div className="separation">
+                            <div className="rd-col">
+                                <p className="rd-col-title">Masked Resumes</p>
+                                {resumes && resumes.length > 0
+                                    ? resumes.map((e) => (
+                                        <div className="rd-item" key={e.id}>
+                                            <a href={e.masked_preview_url} target="_blank" rel="noreferrer">
+                                                {e.masked_file_name}
+                                            </a>
+                                            <button className="rd-download-btn" onClick={() => handleDownload(e.masked_download_url)}>Download</button>
 
-                                    </div>
-                                ))
-                                : <p className="rd-empty">No unmasked resumes yet</p>
-                            }
+
+
+
+                                        </div>
+
+
+                                    ))
+                                    : <p className="rd-empty">No masked resumes yet</p>
+                                }
+                            </div>
+
+                            <div className="rd-col">
+                                <p className="rd-col-title">Unmasked Resumes</p>
+                                {resumes && resumes.length > 0
+                                    ? resumes.map((e) => (
+                                        <div className="rd-item" key={e.id}>
+                                            <a href={e.unmasked_preview_url} target="_blank" rel="noreferrer">
+                                                {e.unmasked_file_name}
+                                            </a>
+                                            <button className="rd-download-btn" onClick={() => handleDownload(e.unmasked_download_url)}>Download</button>
+
+
+                                        </div>
+                                    ))
+                                    : <p className="rd-empty">No unmasked resumes yet</p>
+                                }
+                            </div>
                         </div>
-                    </div>
 
-                    {error && <div className="rd-error">{error}</div>}
-                </div>
+                        {error && <div className="rd-error">{error}</div>}
+                    </div>
                 </div>
             </div>
         </>

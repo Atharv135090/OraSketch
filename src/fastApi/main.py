@@ -8,9 +8,18 @@ from unstructured.partition.docx import partition_docx
 
 from passlib.context import CryptContext
 
+from urllib.parse import urlparse
+
+
 from jose import jwt,JWTError
 
-from azure.storage.blob import BlobServiceClient,ContentSettings
+from azure.storage.blob import (
+    BlobServiceClient,
+    ContentSettings,
+    generate_blob_sas,
+    BlobSasPermissions,
+)
+
 
 
 from datetime import datetime, timedelta, timezone
@@ -108,6 +117,7 @@ def upload_bytes_to_container(container_name: str, blob_name: str, data: bytes, 
         content_settings=ContentSettings(content_type=content_type),
      )
      return blob_client.url
+
     
     except Exception as e:
         raise HTTPException(status_code=401,detail=str(e))
@@ -672,6 +682,48 @@ def verify_hashed_password(password_send:str,password_hashed:str):
   return  pwd_context.verify(password_send,password_hashed)
 
 
+def build_blob_sas_url(blob_url: str, download_name: str | None = None, inline: bool = False) -> str:
+    account_name = os.getenv("AZURE_ACCOUNT_NAME")
+    account_key = os.getenv("ACCOUNT_KEY")
+
+    if not blob_url:
+        raise HTTPException(status_code=400, detail="Missing blob URL")
+
+    clean_url = blob_url.split("?", 1)[0]
+    parsed = urlparse(clean_url)
+
+    path_parts = parsed.path.lstrip("/").split("/", 1)
+    if len(path_parts) != 2:
+        raise HTTPException(status_code=400, detail="Invalid Azure blob URL stored in database")
+
+    container_name, blob_name = path_parts
+
+    start = datetime.now(timezone.utc) - timedelta(minutes=5)
+    expiry = datetime.now(timezone.utc) + timedelta(minutes=10)
+
+    sas = generate_blob_sas(
+        account_name=account_name,
+        container_name=container_name,
+        blob_name=blob_name,
+        account_key=account_key,
+        permission=BlobSasPermissions(read=True),
+        start=start,
+        expiry=expiry,
+        protocol="https",
+        content_disposition=(
+            f'inline; filename="{download_name}"'
+            if inline and download_name
+            else f'attachment; filename="{download_name}"'
+            if download_name
+            else None
+        ),
+    )
+
+    return f"{clean_url}?{sas}"
+
+
+
+
 
 #Route
 
@@ -717,9 +769,50 @@ async def get_user_resumes(current_user=Depends(get_current_user)):
     except Exception as e:
         raise HTTPException(status_code=500,detail=str(e)) 
 
-    return {
-        "resumes":[{'id':row[0],'masked_resumes':row[2],'unmasked_resumes':row[1]} for row in rows]
-    }           
+    resumes = []
+
+    for row in rows:
+     resume_id = row[0]
+     masked_url = row[2]
+     unmasked_url = row[1]
+
+     masked_name = os.path.basename(urlparse(masked_url.split("?", 1)[0]).path)
+     unmasked_name = os.path.basename(urlparse(unmasked_url.split("?", 1)[0]).path)
+
+     resumes.append({
+        "id": resume_id,
+
+        "masked_resumes": masked_url,
+        "unmasked_resumes": unmasked_url,
+
+        "masked_file_name": masked_name,
+        "unmasked_file_name": unmasked_name,
+
+        "masked_preview_url": build_blob_sas_url(
+            masked_url,
+            download_name=masked_name,
+            inline=True,
+        ),
+        "masked_download_url": build_blob_sas_url(
+            masked_url,
+            download_name=masked_name,
+            inline=False,
+        ),
+
+        "unmasked_preview_url": build_blob_sas_url(
+            unmasked_url,
+            download_name=unmasked_name,
+            inline=True,
+        ),
+        "unmasked_download_url": build_blob_sas_url(
+            unmasked_url,
+            download_name=unmasked_name,
+            inline=False,
+        ),
+    })
+
+    return {"resumes": resumes}
+         
 
 
 @app.post("/parse")
