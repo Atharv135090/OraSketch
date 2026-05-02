@@ -1,10 +1,11 @@
-import React, { useState } from 'react'
+import React, { useState, useRef, useEffect } from 'react'
 import { useForm } from 'react-hook-form'
 import { Loader } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
 
 function SignUp() {
-    const navigate=useNavigate()
+    const navigate = useNavigate()
+    const videoSpeed = useRef(null)
     const [signupCredentialsError, setSignupCredentialsError] = useState('')
     const [imgName, setImageName] = useState('');
 
@@ -15,11 +16,10 @@ function SignUp() {
         formState: { errors, isSubmitting }
     } = useForm();
 
-
-    const handleLogin=()=>{
-navigate('/login')
-
+    const handleLogin = () => {
+        navigate('/login')
     }
+
     async function submitting(e) {
         const formData = new FormData();
         formData.append('name', e.name)
@@ -46,13 +46,18 @@ navigate('/login')
             throw new Error(message);
         }
         else {
-    const data = await res.json();
-    localStorage.setItem("access_token", data.access_token);
-    setSignupCredentialsError('')
-    navigate("/upload");
-}
-
+            const data = await res.json();
+            localStorage.setItem("access_token", data.access_token);
+            setSignupCredentialsError('')
+            navigate("/upload");
+        }
     }
+
+    useEffect(() => {
+        if (videoSpeed.current) {
+            videoSpeed.current.playbackRate = 0.7
+        }
+    })
 
     async function handleClick() {
         const pfp = document.getElementById("pfp")
@@ -92,7 +97,7 @@ navigate('/login')
                     margin: 0;
                     background: var(--dark);
                 }
-                
+
                 .btm {
                     display: flex;
                     align-items: center;
@@ -130,15 +135,19 @@ navigate('/login')
                     justify-content: center;
                     padding: 24px;
                     font-family: 'Manrope', system-ui, sans-serif;
-                    background:
-                        radial-gradient(ellipse 70% 50% at 50% 0%, rgba(232,160,48,0.07) 0%, transparent 65%),
-                        radial-gradient(ellipse 50% 40% at 80% 90%, rgba(180,100,10,0.05) 0%, transparent 60%),
-                        linear-gradient(160deg, #0d0700 0%, #060300 60%, #000000 100%);
+                    background-color: #030100;
+                    background-image: 
+                        radial-gradient(circle at 20% 0%, rgba(232, 160, 48, 0.15) 0%, transparent 50%),
+                        radial-gradient(circle at 80% 100%, rgba(180, 100, 10, 0.1) 0%, transparent 50%),
+                        linear-gradient(rgba(232, 160, 48, 0.03) 1px, transparent 1px),
+                        linear-gradient(90deg, rgba(232, 160, 48, 0.03) 1px, transparent 1px);
+                    background-size: 100% 100%, 100% 100%, 40px 40px, 40px 40px;
+                    background-position: 0 0, 0 0, -1px -1px, -1px -1px;
                     position: relative;
                     overflow: hidden;
                 }
 
-                /* Ambient glow orbs — match landing page warmth */
+                /* Ambient glow orbs */
                 .su-glow {
                     position: absolute;
                     border-radius: 999px;
@@ -158,42 +167,49 @@ navigate('/login')
                     animation-delay: 2s;
                 }
 
-                /* Top glow strip — matches landing page exactly */
-                .su-glow-strip {
-                    position: absolute;
-                    top: 0; left: 50%;
-                    transform: translateX(-50%);
-                    width: 55%; max-width: 500px;
-                    height: 1px;
-                    background: linear-gradient(90deg, transparent, var(--gold-dim) 20%, var(--gold-bright) 50%, var(--gold-dim) 80%, transparent);
-                    box-shadow: 0 0 24px rgba(232,160,48,0.4), 0 0 60px rgba(232,160,48,0.12);
-                    z-index: 0;
-                }
-
+                /* Card — clean border, no pseudo-element bleed */
                 .su-card {
                     position: relative;
                     z-index: 2;
                     width: 100%;
-                    max-width: 440px;
-                    padding: 36px 32px;
-                    border-radius: 4px;
+                    max-width: 880px;
+                    display: flex;
+                    overflow: hidden;
+                    border-radius: 12px;
                     background: var(--panel);
                     backdrop-filter: blur(20px);
-                    border: 1px solid rgba(232, 160, 48, 0.18);
+                    border: 2px solid rgba(232, 160, 48, 0.7);
                     box-shadow:
-                        0 0 0 1px rgba(255,255,255,0.03) inset,
-                        0 8px 60px rgba(0,0,0,0.6),
-                        0 0 40px rgba(232,160,48,0.06);
+                        0 12px 50px rgba(0, 0, 0, 0.8),
+                        0 0 30px rgba(232, 160, 48, 0.25),
+                        0 0 15px rgba(232, 160, 48, 0.15) inset;
                     animation: suFadeUp 0.7s ease forwards;
                 }
 
-                /* Thin gold top-border accent on card */
-                .su-card::before {
-                    content: '';
+                /* Form section */
+                .su-form-section {
+                    flex: 1;
+                    padding: 36px 32px;
+                    max-width: 440px;
+                    width: 100%;
+                    background: linear-gradient(160deg, rgba(18, 10, 2, 0.98) 0%, rgba(10, 6, 1, 0.96) 100%);
+                    position: relative;
+                }
+                .su-form-section::after {
+                    content: "";
                     position: absolute;
-                    top: 0; left: 10%; right: 10%;
-                    height: 1px;
-                    background: linear-gradient(90deg, transparent, rgba(232,160,48,0.6), transparent);
+                    top: 5%;
+                    right: 0;
+                    width: 2px;
+                    height: 90%;
+                    background: linear-gradient(to bottom, transparent, rgba(232,160,48,0.7), transparent);
+                }
+
+                /* Video section */
+                .su-media-section {
+                    flex: 1;
+                    background: #080400;
+                    position: relative;
                 }
 
                 .su-header {
@@ -212,7 +228,7 @@ navigate('/login')
 
                 .su-title {
                     margin: 0;
-                    font-family: 'Aeonik', 'Outfit', 'Manrope', sans-serif;
+                    font-family: 'Outfit', 'Manrope', sans-serif;
                     font-size: 2.2rem;
                     font-weight: 800;
                     color: var(--text);
@@ -250,7 +266,7 @@ navigate('/login')
                     box-shadow: 0 0 0 3px rgba(232,160,48,0.08), 0 0 16px rgba(232,160,48,0.12);
                 }
 
-                /* Profile picture button — matches cta-secondary from landing */
+                /* Profile picture button */
                 .su-btn-pfp {
                     width: 100%;
                     padding: 13px 18px;
@@ -285,7 +301,7 @@ navigate('/login')
                     white-space: nowrap;
                 }
 
-                /* Submit button — matches cta-primary from landing */
+                /* Submit button */
                 .su-btn-submit {
                     width: 100%;
                     padding: 14px 2.2rem;
@@ -364,92 +380,119 @@ navigate('/login')
                     to   { opacity: 1; transform: translateY(0); }
                 }
 
-                @media (max-width: 640px) {
+                @media (max-width: 800px) {
+                    .su-card { flex-direction: column; max-width: 440px; }
+                    .su-media-section { display: none; }
+                    .su-form-section { padding: 28px 20px; max-width: 100%; border-right: none; }
+                    .su-form-section::after { display: none; }
                     .su-page { padding: 16px; }
-                    .su-card { padding: 28px 20px; }
                     .su-title { font-size: 1.8rem; }
                 }
             `}</style>
 
             <div className="su-page">
-                <div className="su-glow-strip" />
                 <div className="su-glow su-glow-one" />
                 <div className="su-glow su-glow-two" />
 
                 <div className="su-card">
-                    <div className="su-header">
-                        <p className="su-eyebrow">Join Us</p>
-                        <h1 className="su-title">Sign Up</h1>
+                    {/* Left: Form */}
+                    <div className="su-form-section">
+                        <div className="su-header">
+                            <p className="su-eyebrow">Join Us</p>
+                            <h1 className="su-title">Sign Up</h1>
+                        </div>
+
+                        <form action="POST" onSubmit={handleSubmit(submitting)} className="su-form">
+                            <div>
+                                <input className="su-input" placeholder='name' type='text' {...register('name', {
+                                    required: { value: true, message: "This is a required field" },
+                                    minLength: { value: 3, message: "Name should be longer than 3 letters" },
+                                    maxLength: { value: 20, message: "Name can't exceed 20 characters" },
+                                    pattern: { value: /^[A-Za-z]+$/, message: "No special characters allowed for username" }
+                                })} />
+                                {errors.name && <div className="su-error">{errors.name.message}</div>}
+                            </div>
+
+                            <div>
+                                <input className="su-input" placeholder='email' type='email' {...register('email', {
+                                    required: { value: true, message: "Email is required" },
+                                    pattern: { value: /^[^\s@]+@[^\s@]+\.[^\s@]+$/, message: "Please enter a valid email" }
+                                })} />
+                                {errors.email && <div className="su-error">{errors.email.message}</div>}
+                            </div>
+
+                            <div>
+                                <input className="su-input" placeholder='phone' type='tel' {...register('phone', {
+                                    required: { value: true, message: "Phone is required" },
+                                    pattern: { value: /^(\+91[-\s]?)?[6-9]\d{4}[-\s]?\d{5}$/, message: "Please enter appropriate phone number" }
+                                })} />
+                                {errors.phone && <div className="su-error">{errors.phone.message}</div>}
+                            </div>
+
+                            <div>
+                                <input className="su-input" placeholder='password' type='password' {...register('password', {
+                                    required: { value: true, message: "Please enter password" },
+                                    minLength: { value: 6, message: "Password must be at least 6 letters long" },
+                                    maxLength: { value: 72, message: "Password must be 72 characters or fewer" }
+                                })} />
+                                {errors.password && <div className="su-error">{errors.password.message}</div>}
+                            </div>
+
+                            <div>
+                                <button type='button' className="su-btn-pfp" onClick={handleClick}>
+                                    <span>Add profile picture</span>
+                                    {imgName && <span className="su-filename">{imgName}</span>}
+                                </button>
+                                <input type='file' id="pfp" className="su-hidden-input" accept='image/*' {...register('image', {
+                                    validate: (e) => {
+                                        const file = e?.[0]
+                                        const allowedTypes = ["image/jpeg", "image/png", "image/webp"]
+                                        if (file) {
+                                            if (file.size <= 400000 && allowedTypes.includes(file.type)) return true;
+                                            else return "File should be an image with size less than 400KB";
+                                        }
+                                        else return true;
+                                    }
+                                })} />
+                                {errors.image && <div className="su-error">{errors.image.message}</div>}
+                            </div>
+
+                            <button type="submit" className="su-btn-submit" disabled={isSubmitting}>
+                                {isSubmitting ? <Loader size={18} className="su-icon-loading" /> : null}
+                                <span>Create Account</span>
+                            </button>
+
+                            <div className='btm'>
+                                <p>Have an Account?</p>
+                                <button type="button" onClick={handleLogin}>Login</button>
+                            </div>
+
+                            {signupCredentialsError && (
+                                <div className="su-credentials-error">{signupCredentialsError}</div>
+                            )}
+                        </form>
                     </div>
 
-                    <form action="POST" onSubmit={handleSubmit(submitting)} className="su-form">
-                        <div>
-                            <input className="su-input" placeholder='name' type='text' {...register('name', {
-                                required: { value: true, message: "This is a required field" },
-                                minLength: { value: 3, message: "Name should be longer than 3 letters" },
-                                maxLength: { value: 20, message: "Name can't exceed 20 characters" },
-                                pattern: { value: /^[A-Za-z]+$/, message: "No special characters allowed for username" }
-                            })} />
-                            {errors.name && <div className="su-error">{errors.name.message}</div>}
-                        </div>
-
-                        <div>
-                            <input className="su-input" placeholder='email' type='email' {...register('email', {
-                                required: { value: true, message: "Email is required" },
-                                pattern: { value: /^[^\s@]+@[^\s@]+\.[^\s@]+$/, message: "Please enter a valid email" }
-                            })} />
-                            {errors.email && <div className="su-error">{errors.email.message}</div>}
-                        </div>
-
-                        <div>
-                            <input className="su-input" placeholder='phone' type='tel' {...register('phone', {
-                                required: { value: true, message: "Phone is required" },
-                                pattern: { value: /^(\+91[-\s]?)?[6-9]\d{4}[-\s]?\d{5}$/, message: "Please enter appropriate phone number" }
-                            })} />
-                            {errors.phone && <div className="su-error">{errors.phone.message}</div>}
-                        </div>
-
-                        <div>
-                            <input className="su-input" placeholder='password' type='password' {...register('password', {
-                                required: { value: true, message: "Please enter password" },
-                                minLength: { value: 6, message: "Password must be at least 6 letters long" },
-                                maxLength: { value: 72, message: "Password must be 72 characters or fewer" }
-                            })} />
-                            {errors.password && <div className="su-error">{errors.password.message}</div>}
-                        </div>
-
-                        <div>
-                            <button type='button' className="su-btn-pfp" onClick={handleClick}>
-                                <span>Add profile picture</span>
-                                {imgName && <span className="su-filename">{imgName}</span>}
-                            </button>
-                            <input type='file' id="pfp" className="su-hidden-input" accept='image/*' {...register('image', {
-                                validate: (e) => {
-                                    const file = e?.[0]
-                                    const allowedTypes = ["image/jpeg", "image/png", "image/webp"]
-                                    if (file) {
-                                        if (file.size <= 400000 && allowedTypes.includes(file.type)) return true;
-                                        else return "File should be an image with size less than 400KB";
-                                    }
-                                    else return true;
-                                }
-                            })} />
-                            {errors.image && <div className="su-error">{errors.image.message}</div>}
-                        </div>
-
-                        <button type="submit" className="su-btn-submit" disabled={isSubmitting}>
-                            {isSubmitting ? <Loader size={18} className="su-icon-loading" /> : null}
-                            <span>Create Account</span>
-                        </button>
-                        <div className='btm'>
-                            <p>Have an Account?</p>
-                            <button type="button" onClick={handleLogin}>Login</button>
-                        </div>
-
-                        {signupCredentialsError && (
-                            <div className="su-credentials-error">{signupCredentialsError}</div>
-                        )}
-                    </form>
+                    {/* Right: Video */}
+                    <div className="su-media-section">
+                        <video
+                            ref={videoSpeed}
+                            autoPlay
+                            loop
+                            muted
+                            playsInline
+                            style={{
+                                width: '100%',
+                                height: '100%',
+                                objectFit: 'cover',
+                                position: 'absolute',
+                                top: 0,
+                                left: 0
+                            }}
+                        >
+                            <source src="/vid1.mp4" type="video/mp4" />
+                        </video>
+                    </div>
                 </div>
             </div>
         </>

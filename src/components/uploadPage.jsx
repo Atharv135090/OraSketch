@@ -171,22 +171,22 @@ setTimeout(() => {
 
       <style>{`
         :root {
-          /* Updated to your dark, warm theme */
-          --pu-bg: #0a0500; /* Very dark brownish-black */
-          --pu-panel: rgba(15, 8, 0, 0.85); /* Slightly lighter panel */
-          --pu-primary: #ffaa00; /* The main orange glow */
-          --pu-primary-dark: #cc4400; /* Darker orange for gradients/depth */
-          --pu-primary-light: #ffd480; /* Lighter tint for highlights */
+          /* Matched with resumeDisplay.jsx theme */
+          --pu-bg: #080400;
+          --pu-panel: rgba(14, 9, 2, 0.92);
+          --pu-primary: #e8a030;
+          --pu-primary-dark: #c47f1a;
+          --pu-primary-light: #f5b848;
           
           /* Supporting colors */
-          --pu-text: #ffffff;
-          --pu-muted: rgba(255, 255, 255, 0.7);
+          --pu-text: #f0ece4;
+          --pu-muted: rgba(240, 236, 228, 0.45);
           
-          --pu-red-bg: #1a0a00; /* Warmer red background */
-          --pu-red-border: #ff4d4d;
-          --pu-red-text: #ffb3b3;
+          --pu-red-bg: #1a0505;
+          --pu-red-border: rgba(239,68,68,0.5);
+          --pu-red-text: #fca5a5;
           
-          --pu-green-bg: #0a1a05; /* Warmer green background */
+          --pu-green-bg: #0a1a05;
           --pu-green-border: #22c55e;
           --pu-green-text: #86efac;
         }
@@ -209,42 +209,40 @@ setTimeout(() => {
           justify-content: center;
           padding: 24px;
           font-family: 'Manrope', system-ui, sans-serif;
-          background: transparent; 
+          background:
+            radial-gradient(ellipse 70% 50% at 50% 0%, rgba(232,160,48,0.07) 0%, transparent 65%),
+            linear-gradient(160deg, #0d0700 0%, #060300 60%, #000000 100%);
+        }
+
+        .pu-glow-strip {
+          position: absolute;
+          top: 0; left: 50%;
+          transform: translateX(-50%);
+          width: 55%; max-width: 500px;
+          height: 1px;
+          background: linear-gradient(90deg, transparent, var(--pu-primary-dark) 20%, var(--pu-primary-light) 50%, var(--pu-primary-dark) 80%, transparent);
+          box-shadow: 0 0 24px rgba(232,160,48,0.4), 0 0 60px rgba(232,160,48,0.12);
         }
 
         .pu-glow {
           position: absolute;
-          width: 30rem;
-          height: 30rem;
           border-radius: 999px;
-          filter: blur(150px);
+          filter: blur(110px);
           pointer-events: none;
-          animation: puPulse 6s ease-in-out infinite alternate;
+          animation: puPulse 5s ease-in-out infinite;
         }
 
         .pu-glow-one {
-          top: 5%;
-          left: 5%;
-          background: rgba(255, 170, 0, 0.08); 
+          width: 26rem; height: 26rem;
+          top: -10%; left: -8%;
+          background: rgba(232,160,48,0.06);
         }
 
         .pu-glow-two {
-          right: 5%;
-          bottom: 5%;
-          background: rgba(204, 68, 0, 0.08); 
-          animation-delay: -3s;
-        }
-
-        /* Variables for the snake animation */
-        @property --snake-angle {
-          syntax: '<angle>';
-          initial-value: 0deg;
-          inherits: false;
-        }
-
-        @keyframes snake-spin {
-          0% { --snake-angle: 0deg; }
-          100% { --snake-angle: 360deg; }
+          width: 20rem; height: 20rem;
+          bottom: -8%; right: -6%;
+          background: rgba(180,100,10,0.05);
+          animation-delay: 2.5s;
         }
 
         .pu-card {
@@ -253,41 +251,20 @@ setTimeout(() => {
           width: 100%;
           max-width: 480px;
           padding: 40px;
-          border-radius: 24px;
+          border-radius: 4px;
           background: var(--pu-panel);
-          backdrop-filter: blur(24px);
-          -webkit-backdrop-filter: blur(24px);
-          /* Swapped static border for a transparent one so the snake shines */
-          border: 1px solid transparent; 
-          box-shadow:
-            0 20px 60px rgba(0, 0, 0, 0.5), 
-            0 0 40px -10px rgba(255, 170, 0, 0.1), 
-            inset 0 1px 0 rgba(255, 255, 255, 0.05); 
+          backdrop-filter: blur(16px);
+          -webkit-backdrop-filter: blur(16px);
+          border: 1px solid rgba(232, 160, 48, 0.14);
+          box-shadow: 0 4px 40px rgba(0, 0, 0, 0.5), inset 0 0 0 1px rgba(255, 255, 255, 0.03);
         }
 
-        /* The Moving Glowy Snake Border */
         .pu-card::before {
-          content: "";
+          content: '';
           position: absolute;
-          inset: 0;
-          border-radius: 24px;
-          padding: 2px; /* Border thickness */
-          background: conic-gradient(
-            from var(--snake-angle),
-            transparent 70%,
-            var(--pu-primary-dark) 85%,
-            var(--pu-primary) 95%,
-            #ffffff 100% /* Bright white tip */
-          );
-          -webkit-mask: 
-            linear-gradient(#fff 0 0) content-box, 
-            linear-gradient(#fff 0 0);
-          -webkit-mask-composite: xor;
-          mask-composite: exclude;
-          pointer-events: none;
-          animation: snake-spin 3s linear infinite;
-          /* Drops a soft glow out from the snake */
-          filter: drop-shadow(0 0 8px rgba(255, 170, 0, 0.6));
+          top: 0; left: 10%; right: 10%;
+          height: 1px;
+          background: linear-gradient(90deg, transparent, rgba(232, 160, 48, 0.5), transparent);
         }
 
         .pu-header {
@@ -302,7 +279,7 @@ setTimeout(() => {
           text-transform: uppercase;
           color: var(--pu-primary);
           font-weight: 700;
-          text-shadow: 0 0 10px rgba(255, 170, 0, 0.4);
+          text-shadow: 0 0 10px rgba(232, 160, 48, 0.4);
         }
 
         .pu-title {
@@ -338,11 +315,11 @@ setTimeout(() => {
         }
 
         .pu-toggle-wrapper.active-glow {
-          background: rgba(255, 170, 0, 0.05);
-          border-color: rgba(255, 170, 0, 0.3);
+          background: rgba(232, 160, 48, 0.05);
+          border-color: rgba(232, 160, 48, 0.3);
           box-shadow: 
-            0 0 20px rgba(255, 170, 0, 0.15),
-            inset 0 0 10px rgba(255, 170, 0, 0.05);
+            0 0 20px rgba(232, 160, 48, 0.15),
+            inset 0 0 10px rgba(232, 160, 48, 0.05);
         }
 
         .pu-toggle-label {
@@ -354,7 +331,7 @@ setTimeout(() => {
 
         .pu-toggle-wrapper.active-glow .pu-toggle-label {
           color: var(--pu-text);
-          text-shadow: 0 0 12px rgba(255, 170, 0, 0.5);
+          text-shadow: 0 0 12px rgba(232, 160, 48, 0.5);
         }
 
         .pu-toggle-btn {
@@ -375,14 +352,14 @@ setTimeout(() => {
 
         .pu-toggle-btn.active {
           color: var(--pu-primary);
-          filter: drop-shadow(0 0 12px rgba(255, 170, 0, 0.8));
+          filter: drop-shadow(0 0 12px rgba(232, 160, 48, 0.8));
         }
 
         .pu-dropzone {
           position: relative;
           width: 100%;
           min-height: 240px;
-          border-radius: 20px;
+          border-radius: 4px;
           overflow: hidden;
           display: flex;
           align-items: center;
@@ -395,24 +372,24 @@ setTimeout(() => {
 
         .pu-dropzone-idle {
           cursor: pointer;
-          border: 1px dashed rgba(255, 170, 0, 0.4); 
+          border: 1px dashed rgba(232, 160, 48, 0.4); 
         }
 
         .pu-dropzone-idle:hover {
-          background: rgba(255, 170, 0, 0.03);
-          border-color: rgba(255, 170, 0, 0.8);
+          background: rgba(232, 160, 48, 0.03);
+          border-color: rgba(232, 160, 48, 0.8);
           box-shadow:
-            inset 0 0 40px rgba(255, 170, 0, 0.05),
-            0 0 20px rgba(255, 170, 0, 0.1);
+            inset 0 0 40px rgba(232, 160, 48, 0.05),
+            0 0 20px rgba(232, 160, 48, 0.1);
         }
 
         .pu-dropzone-loading {
           cursor: not-allowed;
           border: 1px solid var(--pu-primary);
-          background: rgba(255, 170, 0, 0.05);
+          background: rgba(232, 160, 48, 0.05);
           box-shadow:
-            inset 0 0 30px rgba(255, 170, 0, 0.1),
-            0 0 30px rgba(255, 170, 0, 0.1);
+            inset 0 0 30px rgba(232, 160, 48, 0.1),
+            0 0 30px rgba(232, 160, 48, 0.1);
         }
 
         .pu-hidden-input {
@@ -428,7 +405,7 @@ setTimeout(() => {
 
         .pu-icon-upload {
           color: var(--pu-primary);
-          filter: drop-shadow(0 0 15px rgba(255, 170, 0, 0.6));
+          filter: drop-shadow(0 0 15px rgba(232, 160, 48, 0.6));
           transition: transform 0.3s ease;
         }
 
@@ -438,7 +415,7 @@ setTimeout(() => {
 
         .pu-icon-loading {
           color: var(--pu-primary);
-          filter: drop-shadow(0 0 15px rgba(255, 170, 0, 0.6));
+          filter: drop-shadow(0 0 15px rgba(232, 160, 48, 0.6));
           animation: puSpin 1s linear infinite;
         }
 
@@ -457,7 +434,7 @@ setTimeout(() => {
           font-weight: 700;
           letter-spacing: 0.1em;
           text-transform: uppercase;
-          text-shadow: 0 0 10px rgba(255, 170, 0, 0.3);
+          text-shadow: 0 0 10px rgba(232, 160, 48, 0.3);
         }
 
         .pu-support-text {
@@ -473,7 +450,7 @@ setTimeout(() => {
           padding: 16px;
           background: transparent;
           border: 1px solid rgba(255, 255, 255, 0.15);
-          border-radius: 100px; 
+          border-radius: 4px; 
           color: var(--pu-text);
           font-family: inherit;
           font-size: 14px;
@@ -504,7 +481,7 @@ setTimeout(() => {
           align-items: flex-start;
           gap: 12px;
           padding: 16px;
-          border-radius: 12px;
+          border-radius: 4px;
         }
 
         .pu-message p {
@@ -547,8 +524,8 @@ setTimeout(() => {
         }
 
         @keyframes puPulse {
-          0% { transform: scale(1); opacity: 0.5; }
-          100% { transform: scale(1.1); opacity: 0.8; }
+            0%, 100% { opacity: 0.7; transform: scale(1); }
+            50%      { opacity: 1;   transform: scale(1.06); }
         }
 
         @media (max-width: 640px) {
@@ -568,6 +545,7 @@ setTimeout(() => {
       `}</style>
 
       <div className="pu-page">
+        <div className="pu-glow-strip" />
         <div className="pu-glow pu-glow-one" />
         <div className="pu-glow pu-glow-two" />
 
