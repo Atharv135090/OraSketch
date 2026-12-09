@@ -159,6 +159,7 @@ export default function LiveSession() {
   )
   const [assistantCollapsed, setAssistantCollapsed] = useState(false)
   const [cameraOn, setCameraOn] = useState(false)
+  const [teacherCameraStream, setTeacherCameraStream] = useState(null)
   const [assistantBusy, setAssistantBusy] = useState(false)
   const [statusMessage, setStatusMessage] = useState('')
   const [overlayFrame, setOverlayFrame] = useState(null)
@@ -250,6 +251,7 @@ export default function LiveSession() {
     teacherKey: share?.teacherKey,
     state: sharePayload,
     enabled: Boolean(share),
+    sourceStream: teacherCameraStream,
   })
 
   const flashStatus = useCallback((message) => {

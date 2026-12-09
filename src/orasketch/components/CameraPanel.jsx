@@ -24,6 +24,7 @@ export default function CameraPanel({
   isFullscreen = false,
   onEnterFullscreen,
   onExitFullscreen,
+  onStreamChange,
   className = '',
 }) {
   const videoRef = useRef(null)
@@ -32,14 +33,18 @@ export default function CameraPanel({
   const [error, setError] = useState('')
   const [starting, setStarting] = useState(false)
 
-  const stopCamera = useCallback(() => {
-    if (streamRef.current) {
-      streamRef.current.getTracks().forEach((track) => track.stop())
-      streamRef.current = null
-    }
-    if (videoRef.current) videoRef.current.srcObject = null
-    setStarting(false)
-  }, [])
+  const stopCamera = useCallback(
+    (notify = true) => {
+      if (streamRef.current) {
+        streamRef.current.getTracks().forEach((track) => track.stop())
+        streamRef.current = null
+      }
+      if (videoRef.current) videoRef.current.srcObject = null
+      setStarting(false)
+      if (notify) onStreamChange?.(null)
+    },
+    [onStreamChange],
+  )
 
   const startCamera = useCallback(async () => {
     setError('')
@@ -63,6 +68,7 @@ export default function CameraPanel({
         videoRef.current.srcObject = stream
         await videoRef.current.play().catch(() => {})
       }
+      onStreamChange?.(stream)
       onCameraChange?.(true)
     } catch (cameraError) {
       const message =
@@ -75,7 +81,7 @@ export default function CameraPanel({
     } finally {
       setStarting(false)
     }
-  }, [onCameraChange, stopCamera])
+  }, [onCameraChange, onStreamChange, stopCamera])
 
   useEffect(() => {
     if (cameraOn && !streamRef.current) {
@@ -88,7 +94,8 @@ export default function CameraPanel({
 
   useEffect(
     () => () => {
-      stopCamera()
+      // Do not notify the parent during teardown; the parent is unmounting too.
+      stopCamera(false)
     },
     [stopCamera],
   )

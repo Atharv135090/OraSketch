@@ -82,18 +82,132 @@ export function isLocalShareUrl(url) {
 }
 
 /**
- * Optional ICE servers. Same-Wi-Fi sessions work with host candidates only,
- * which avoids depending on the internet. Deployments with a TURN server can
- * provide JSON via VITE_ORASKETCH_ICE_SERVERS.
+ * Chromium hides LAN host candidates behind mDNS `.local` names. Some Android
+ * browsers and in-app browsers cannot resolve those, which produces a
+ * connected-looking video element with no frames. Public STUN gives both peers
+ * a server-reflexive candidate as well, and VITE_ORASKETCH_ICE_SERVERS can add
+ * a TURN relay for networks that block direct UDP.
  */
+const DEFAULT_ICE_SERVERS = [
+  {
+    urls: [
+      'stun:stun.l.google.com:19302',
+      'stun:stun1.l.google.com:19302',
+      'stun:stun.cloudflare.com:3478',
+    ],
+  },
+]
+
 function getIceServers() {
   const raw = import.meta.env.VITE_ORASKETCH_ICE_SERVERS
-  if (!raw) return []
+  if (!raw) return DEFAULT_ICE_SERVERS
   try {
     const parsed = JSON.parse(raw)
-    return Array.isArray(parsed) ? parsed : []
+    return Array.isArray(parsed) && parsed.length > 0 ? parsed : DEFAULT_ICE_SERVERS
   } catch {
-    return []
+    return DEFAULT_ICE_SERVERS
+  }
+}
+
+function createPeerConnection() {
+  return new RTCPeerConnection({
+    iceServers: getIceServers(),
+    iceTransportPolicy: 'all',
+    bundlePolicy: 'max-bundle',
+    rtcpMuxPolicy: 'require',
+  })
+}
+
+function rtcLog(role, message, detail) {
+  const prefix = `[OraSketch WebRTC ${role}]`
+  if (detail === undefined) {
+    console.info(prefix, message)
+  } else {
+    console.info(prefix, message, detail)
+  }
+}
+
+function summarizeCandidate(candidate) {
+  if (!candidate) return null
+  return {
+    type: candidate.type,
+    protocol: candidate.protocol,
+    address: candidate.address || '(mDNS/private)',
+    port: candidate.port,
+    relatedAddress: candidate.relatedAddress || '',
+    relatedPort: candidate.relatedPort || 0,
+  }
+}
+
+/**
+ * Send SDP only after ICE gathering has produced candidates (or after a short
+ * timeout). This keeps the SDP self-contained even when a trickled candidate
+ * is lost while the other peer is still applying its remote description.
+ * Trickle ICE remains enabled for any candidates gathered after this point.
+ */
+function waitForIceGathering(pc, timeout = 1800) {
+  if (pc.iceGatheringState === 'complete') return Promise.resolve()
+  return new Promise((resolve) => {
+    let finished = false
+    const finish = () => {
+      if (finished) return
+      finished = true
+      window.clearTimeout(timer)
+      pc.removeEventListener('icegatheringstatechange', check)
+      resolve()
+    }
+    const check = () => {
+      if (pc.iceGatheringState === 'complete') finish()
+    }
+    const timer = window.setTimeout(finish, timeout)
+    pc.addEventListener('icegatheringstatechange', check)
+    check()
+  })
+}
+
+async function logSelectedCandidatePair(pc, role, label = '') {
+  try {
+    const stats = await pc.getStats()
+    const local = new Map()
+    const remote = new Map()
+    let pair = null
+    stats.forEach((report) => {
+      if (report.type === 'local-candidate') local.set(report.id, report)
+      if (report.type === 'remote-candidate') remote.set(report.id, report)
+      if (
+        report.type === 'candidate-pair' &&
+        (report.selected || (report.state === 'succeeded' && report.nominated))
+      ) {
+        pair = report
+      }
+    })
+    if (!pair) {
+      rtcLog(role, 'connected without a nominated candidate pair', label)
+      return
+    }
+    const localCandidate = local.get(pair.localCandidateId)
+    const remoteCandidate = remote.get(pair.remoteCandidateId)
+    rtcLog(role, 'selected ICE candidate pair', {
+      label,
+      local: localCandidate
+        ? {
+            type: localCandidate.candidateType,
+            protocol: localCandidate.protocol,
+            address: localCandidate.address || '(mDNS/private)',
+            port: localCandidate.port,
+          }
+        : null,
+      remote: remoteCandidate
+        ? {
+            type: remoteCandidate.candidateType,
+            protocol: remoteCandidate.protocol,
+            address: remoteCandidate.address || '(mDNS/private)',
+            port: remoteCandidate.port,
+          }
+        : null,
+    })
+  } catch (error) {
+    rtcLog(role, 'could not read candidate stats', error?.message || error)
   }
 }
 
@@ -113,13 +227,20 @@ const CAMERA_REQUESTING = 'requesting'
  * active, sends the latest session state (debounced), relays WebRTC
  * signaling, and streams the teacher camera directly to every viewer.
  */
-export function useTeacherShare({ token, teacherKey, state, enabled = true }) {
+export function useTeacherShare({
+  token,
+  teacherKey,
+  state,
+  enabled = true,
+  sourceStream = null,
+}) {
   const socketRef = useRef(null)
   const stateRef = useRef(state)
   const reconnectTimerRef = useRef(null)
   const attemptRef = useRef(0)
   const closedByUserRef = useRef(false)
   const cameraStreamRef = useRef(null)
+  const ownedStreamRef = useRef(false)
   const peersRef = useRef(new Map())
   const pendingOffersRef = useRef(new Map())
   const pendingCandidatesRef = useRef(new Map())
@@ -164,11 +285,14 @@ export function useTeacherShare({ token, teacherKey, state, enabled = true }) {
   const retryCamera = useCallback(() => {
     const stream = cameraStreamRef.current
     cameraStreamRef.current = null
-    stopStream(stream)
+    // Never stop the teacher preview stream while reusing it for sharing.
+    if (ownedStreamRef.current) stopStream(stream)
+    ownedStreamRef.current = false
     setCameraRetryKey((value) => value + 1)
   }, [])
 
-  // Acquire and release the teacher camera with the share session.
+  // Reuse the teacher's already-working preview camera when possible. Opening
+  // a second camera stream can succeed but deliver no frames on some drivers.
   useEffect(() => {
     if (!enabled || !token || !teacherKey) {
       setCameraStatus('idle')
@@ -177,61 +301,128 @@ export function useTeacherShare({ token, teacherKey, state, enabled = true }) {
 
     let disposed = false
     let stream = null
+    let ownsStream = false
+    let videoTrack = null
     setCameraStatus(CAMERA_REQUESTING)
 
-    const start = async () => {
-      if (!navigator.mediaDevices?.getUserMedia) {
-        setCameraStatus(
-          'unavailable',
-          'This browser cannot access a camera. Use a recent Chrome, Edge, or Safari.',
-        )
-        return
-      }
-      try {
-        stream = await navigator.mediaDevices.getUserMedia({
-          audio: false,
-          video: {
-            width: { ideal: 1280 },
-            height: { ideal: 720 },
-            frameRate: { ideal: 24, max: 30 },
-          },
-        })
-      } catch (error) {
-        if (disposed) return
-        const denied =
-          error?.name === 'NotAllowedError' || error?.name === 'SecurityError'
-        setCameraStatus(
-          denied ? 'denied' : 'unavailable',
-          denied
-            ? 'Camera permission was blocked. Allow camera access in the browser and try again.'
-            : 'No camera was found or it is in use by another app.',
-        )
-        return
-      }
-
-      if (disposed) {
-        stopStream(stream)
-        return
-      }
-
-      cameraStreamRef.current = stream
-      const tracks = stream.getVideoTracks()
-
-      // Peers created before the camera settled receive the tracks now.
-      for (const entry of peersRef.current.values()) {
+    const attachToExistingPeers = (mediaStream) => {
+      const track = mediaStream?.getVideoTracks?.().find(
+        (candidate) => candidate.readyState === 'live',
+      )
+      if (!track) return
+      for (const [viewerId, entry] of peersRef.current.entries()) {
         try {
           if (entry.pc.signalingState === 'closed') continue
-          const senders = entry.pc.getSenders()
-          tracks.forEach((track) => {
-            if (!senders.some((sender) => sender.track === track)) {
-              entry.pc.addTrack(track, stream)
+          const sender = entry.pc
+            .getSenders()
+            .find((candidate) => candidate.track?.kind === 'video')
+          if (sender) {
+            if (sender.track !== track) {
+              sender
+                .replaceTrack(track)
+                .then(() =>
+                  rtcLog('teacher', 'replaced outgoing camera track', { viewerId }),
+                )
+                .catch((error) =>
+                  rtcLog('teacher', 'could not replace camera track', {
+                    viewerId,
+                    error: error?.message || String(error),
+                  }),
+                )
             }
-          })
+          } else {
+            entry.pc.addTrack(track, mediaStream)
+            rtcLog('teacher', 'added camera track to peer', { viewerId })
+          }
         } catch {
           // Peer closed while the camera was starting.
         }
       }
+    }
 
+    const handleTrackEnded = () => {
+      if (disposed) return
+      rtcLog('teacher', 'camera track ended')
+      setCameraStatus('error', 'The camera stream ended. Click Retry to restart it.')
+      closeAllPeers()
+    }
+    const handleTrackMute = () => rtcLog('teacher', 'camera track muted')
+    const handleTrackUnmute = () => {
+      rtcLog('teacher', 'camera track unmuted')
+      if (!disposed && cameraStatusRef.current !== 'live') setCameraStatus('live')
+    }
+
+    const start = async () => {
+      const previewTrack = sourceStream
+        ?.getVideoTracks?.()
+        .find((candidate) => candidate.readyState === 'live')
+      if (previewTrack) {
+        stream = sourceStream
+        ownsStream = false
+        rtcLog('teacher', 'reusing the teacher preview camera stream', {
+          width: previewTrack.getSettings?.().width || 0,
+          height: previewTrack.getSettings?.().height || 0,
+          muted: Boolean(previewTrack.muted),
+        })
+      } else {
+        if (!navigator.mediaDevices?.getUserMedia) {
+          setCameraStatus(
+            'unavailable',
+            'This browser cannot access a camera. Use a recent Chrome, Edge, or Safari.',
+          )
+          return
+        }
+        try {
+          stream = await navigator.mediaDevices.getUserMedia({
+            audio: false,
+            video: {
+              width: { ideal: 1280 },
+              height: { ideal: 720 },
+              frameRate: { ideal: 24, max: 30 },
+            },
+          })
+          ownsStream = true
+        } catch (error) {
+          if (disposed) return
+          const denied =
+            error?.name === 'NotAllowedError' || error?.name === 'SecurityError'
+          setCameraStatus(
+            denied ? 'denied' : 'unavailable',
+            denied
+              ? 'Camera permission was blocked. Allow camera access in the browser and try again.'
+              : 'No camera was found or it is in use by another app.',
+          )
+          return
+        }
+      }
+
+      if (disposed) {
+        if (ownsStream) stopStream(stream)
+        return
+      }
+
+      videoTrack = stream.getVideoTracks().find(
+        (candidate) => candidate.readyState === 'live',
+      )
+      if (!videoTrack) {
+        if (ownsStream) stopStream(stream)
+        setCameraStatus('error', 'The camera opened without a usable video track.')
+        return
+      }
+
+      cameraStreamRef.current = stream
+      ownedStreamRef.current = ownsStream
+      rtcLog('teacher', 'camera track ready', {
+        source: ownsStream ? 'share-camera' : 'teacher-preview',
+        muted: videoTrack.muted,
+        readyState: videoTrack.readyState,
+        settings: videoTrack.getSettings?.() || {},
+      })
+      videoTrack.addEventListener('ended', handleTrackEnded)
+      videoTrack.addEventListener('mute', handleTrackMute)
+      videoTrack.addEventListener('unmute', handleTrackUnmute)
+
+      attachToExistingPeers(stream)
       setCameraStatus('live')
       const pending = [...pendingOffersRef.current.entries()]
       pendingOffersRef.current.clear()
@@ -242,11 +433,27 @@ export function useTeacherShare({ token, teacherKey, state, enabled = true }) {
 
     return () => {
       disposed = true
+      if (videoTrack) {
+        videoTrack.removeEventListener('ended', handleTrackEnded)
+        videoTrack.removeEventListener('mute', handleTrackMute)
+        videoTrack.removeEventListener('unmute', handleTrackUnmute)
+      }
       const current = cameraStreamRef.current
-      if (current === stream) cameraStreamRef.current = null
-      stopStream(stream)
+      if (current === stream) {
+        cameraStreamRef.current = null
+        ownedStreamRef.current = false
+      }
+      if (ownsStream) stopStream(stream)
     }
-  }, [cameraRetryKey, enabled, setCameraStatus, teacherKey, token])
+  }, [
+    cameraRetryKey,
+    closeAllPeers,
+    enabled,
+    setCameraStatus,
+    sourceStream,
+    teacherKey,
+    token,
+  ])
 
   // Publish camera status so viewers can show permission/network hints.
   useEffect(() => {
@@ -272,7 +479,6 @@ export function useTeacherShare({ token, teacherKey, state, enabled = true }) {
     closedByUserRef.current = false
     attemptRef.current = 0
     let disposed = false
-    const iceServers = getIceServers()
 
     const sendSignal = (viewerId, signal) => {
       const socket = socketRef.current
@@ -295,30 +501,75 @@ export function useTeacherShare({ token, teacherKey, state, enabled = true }) {
       }
       if (existing) closePeer(viewerId)
 
-      const pc = new RTCPeerConnection({ iceServers })
-      const entry = { pc, remoteSet: false }
+      const pc = createPeerConnection()
+      const entry = {
+        pc,
+        remoteSet: false,
+        statsLogged: false,
+        candidateTypes: new Set(),
+      }
       peersRef.current.set(viewerId, entry)
+      rtcLog('teacher', 'created peer connection', { viewerId })
 
       const stream = cameraStreamRef.current
-      if (stream) {
-        stream.getVideoTracks().forEach((track) => {
-          try {
-            pc.addTrack(track, stream)
-          } catch {
-            // Ignore duplicate track errors.
-          }
-        })
-      }
-
-      pc.onicecandidate = (event) => {
-        if (event.candidate) {
-          sendSignal(viewerId, {
-            type: 'ice',
-            candidate: event.candidate.toJSON ? event.candidate.toJSON() : event.candidate,
+      const track = stream
+        ?.getVideoTracks()
+        .find((candidate) => candidate.readyState === 'live')
+      if (stream && track) {
+        try {
+          pc.addTrack(track, stream)
+          rtcLog('teacher', 'attached camera track to new peer', {
+            viewerId,
+            muted: track.muted,
+            readyState: track.readyState,
+          })
+        } catch (error) {
+          rtcLog('teacher', 'could not attach camera track', {
+            viewerId,
+            error: error?.message || String(error),
           })
         }
       }
+
+      pc.onicecandidate = (event) => {
+        if (!event.candidate) {
+          rtcLog('teacher', 'ICE gathering complete', { viewerId })
+          return
+        }
+        const summary = summarizeCandidate(event.candidate)
+        if (summary && !entry.candidateTypes.has(summary.type)) {
+          entry.candidateTypes.add(summary.type)
+          rtcLog('teacher', 'gathered ICE candidate type', { viewerId, ...summary })
+        }
+        sendSignal(viewerId, {
+          type: 'ice',
+          candidate: event.candidate.toJSON ? event.candidate.toJSON() : event.candidate,
+        })
+      }
+      pc.onicecandidateerror = (event) => {
+        rtcLog('teacher', 'ICE candidate error', {
+          viewerId,
+          url: event.url,
+          code: event.errorCode,
+          text: event.errorText,
+        })
+      }
+      pc.onicegatheringstatechange = () => {
+        rtcLog('teacher', `ICE gathering ${pc.iceGatheringState}`, { viewerId })
+      }
+      pc.oniceconnectionstatechange = () => {
+        rtcLog('teacher', `ICE connection ${pc.iceConnectionState}`, { viewerId })
+        if (pc.iceConnectionState === 'failed') closePeer(viewerId)
+      }
+      pc.onsignalingstatechange = () => {
+        rtcLog('teacher', `signaling ${pc.signalingState}`, { viewerId })
+      }
       pc.onconnectionstatechange = () => {
+        rtcLog('teacher', `peer connection ${pc.connectionState}`, { viewerId })
+        if (pc.connectionState === 'connected' && !entry.statsLogged) {
+          entry.statsLogged = true
+          logSelectedCandidatePair(pc, 'teacher', viewerId)
+        }
         if (pc.connectionState === 'failed' || pc.connectionState === 'closed') {
           closePeer(viewerId)
         }
@@ -327,13 +578,18 @@ export function useTeacherShare({ token, teacherKey, state, enabled = true }) {
     }
 
     const flushCandidates = async (entry) => {
-      const queued = entry.queued || []
-      entry.queued = []
-      for (const candidate of queued) {
-        try {
-          await entry.pc.addIceCandidate(candidate)
-        } catch {
-          // Ignore stale candidates from a previous negotiation.
+      // Candidates can arrive while addIceCandidate is awaiting, so drain
+      // repeatedly until the queue stays empty.
+      for (let round = 0; round < 8; round += 1) {
+        const queued = entry.queued || []
+        if (queued.length === 0) return
+        entry.queued = []
+        for (const candidate of queued) {
+          try {
+            await entry.pc.addIceCandidate(candidate)
+          } catch {
+            // Ignore stale candidates from a previous negotiation.
+          }
         }
       }
     }
@@ -354,11 +610,28 @@ export function useTeacherShare({ token, teacherKey, state, enabled = true }) {
         await flushCandidates(entry)
         const answer = await entry.pc.createAnswer()
         await entry.pc.setLocalDescription(answer)
+        // Include locally gathered candidates in the answer SDP as well as
+        // trickling them, so an Android browser cannot miss the only candidate.
+        await waitForIceGathering(entry.pc, 2200)
+        if (disposed) {
+          closePeer(viewerId)
+          return
+        }
         sendSignal(viewerId, {
           type: 'answer',
           sdp: entry.pc.localDescription.sdp,
         })
-      } catch {
+        rtcLog('teacher', 'answer sent', {
+          viewerId,
+          sdpBytes: entry.pc.localDescription.sdp.length,
+          connectionState: entry.pc.connectionState,
+          iceConnectionState: entry.pc.iceConnectionState,
+        })
+      } catch (error) {
+        rtcLog('teacher', 'offer handling failed', {
+          viewerId,
+          error: error?.message || String(error),
+        })
         closePeer(viewerId)
         // A fresh viewer offer will retry the negotiation.
       }
@@ -554,7 +827,8 @@ export function useTeacherShare({ token, teacherKey, state, enabled = true }) {
     closeAllPeers()
     const stream = cameraStreamRef.current
     cameraStreamRef.current = null
-    stopStream(stream)
+    if (ownedStreamRef.current) stopStream(stream)
+    ownedStreamRef.current = false
     setCameraStatus('off')
     const socket = socketRef.current
     if (socket?.readyState === WebSocket.OPEN) {
@@ -600,7 +874,11 @@ export function useSharedSession(token) {
   const [cameraStatus, setCameraStatus] = useState('off')
   const [remoteStream, setRemoteStream] = useState(null)
   const [mediaState, setMediaState] = useState('idle')
+  const [peerState, setPeerState] = useState('new')
+  const [iceState, setIceState] = useState('new')
+  const [iceGatheringState, setIceGatheringState] = useState('new')
   const [retryKey, setRetryKey] = useState(0)
+  const retryMediaRef = useRef(null)
 
   useEffect(() => {
     if (!token) {
@@ -615,24 +893,60 @@ export function useSharedSession(token) {
     let attempt = 0
     let viewerId = ''
     let teacherOnline = false
+    let cameraLive = false
     let pc = null
     let pendingIce = []
     let renegotiateTimer = null
+    let offerTimer = null
+    let disconnectTimer = null
     let hasVideo = false
     let remote = null
+    let trackListeners = []
+    let statsLogged = false
+
+    const clearOfferTimer = () => {
+      if (offerTimer) {
+        window.clearTimeout(offerTimer)
+        offerTimer = null
+      }
+    }
+
+    const clearDisconnectTimer = () => {
+      if (disconnectTimer) {
+        window.clearTimeout(disconnectTimer)
+        disconnectTimer = null
+      }
+    }
 
     const closePeer = () => {
       hasVideo = false
+      statsLogged = false
       pendingIce = []
+      clearOfferTimer()
+      clearDisconnectTimer()
       if (renegotiateTimer) {
         window.clearTimeout(renegotiateTimer)
         renegotiateTimer = null
       }
+      trackListeners.forEach(({ track, onUnmute, onMute, onEnded }) => {
+        try {
+          track.removeEventListener('unmute', onUnmute)
+          track.removeEventListener('mute', onMute)
+          track.removeEventListener('ended', onEnded)
+        } catch {
+          // Track already closed.
+        }
+      })
+      trackListeners = []
       if (pc) {
         try {
           pc.onicecandidate = null
+          pc.onicecandidateerror = null
+          pc.onicegatheringstatechange = null
+          pc.oniceconnectionstatechange = null
           pc.ontrack = null
           pc.onconnectionstatechange = null
+          pc.onsignalingstatechange = null
           pc.close()
         } catch {
           // Already closed.
@@ -649,56 +963,191 @@ export function useSharedSession(token) {
       }
       setRemoteStream(null)
       setMediaState('idle')
+      setPeerState('closed')
+      setIceState('closed')
+      setIceGatheringState('complete')
+      rtcLog('viewer', 'peer connection closed')
     }
 
     const sendSignal = (signal) => {
-      if (!socket || socket.readyState !== WebSocket.OPEN) return
+      if (!socket || socket.readyState !== WebSocket.OPEN) {
+        if (signal?.type === 'offer') {
+          rtcLog('viewer', 'dropped offer because the signaling socket is closed')
+        }
+        return
+      }
       try {
         socket.send(JSON.stringify({ type: 'signal', signal }))
-      } catch {
-        // Ignore transient send failures.
+      } catch (error) {
+        rtcLog('viewer', 'failed to send signal', error?.message || String(error))
       }
     }
 
     const ensurePeer = () => {
       if (pc) return pc
-      const connection = new RTCPeerConnection({ iceServers: getIceServers() })
+      const connection = createPeerConnection()
       pc = connection
       setMediaState('connecting')
+      setPeerState(connection.connectionState)
+      setIceState(connection.iceConnectionState)
+      setIceGatheringState(connection.iceGatheringState)
+      rtcLog('viewer', 'created peer connection', { viewerId, cameraStatus })
 
       connection.onicecandidate = (event) => {
-        if (event.candidate) {
-          sendSignal({
-            type: 'ice',
-            candidate: event.candidate.toJSON ? event.candidate.toJSON() : event.candidate,
-          })
+        if (!event.candidate) {
+          rtcLog('viewer', 'ICE gathering complete', { viewerId })
+          return
         }
+        sendSignal({
+          type: 'ice',
+          candidate: event.candidate.toJSON ? event.candidate.toJSON() : event.candidate,
+        })
+      }
+      connection.onicecandidateerror = (event) => {
+        rtcLog('viewer', 'ICE candidate error', {
+          url: event.url,
+          code: event.errorCode,
+          text: event.errorText,
+        })
+      }
+      connection.onicegatheringstatechange = () => {
+        setIceGatheringState(connection.iceGatheringState)
+        rtcLog('viewer', `ICE gathering ${connection.iceGatheringState}`)
+      }
+      connection.onsignalingstatechange = () => {
+        rtcLog('viewer', `signaling ${connection.signalingState}`, { viewerId })
       }
       connection.ontrack = (event) => {
-        hasVideo = hasVideo || event.track.kind === 'video'
-        const stream = event.streams?.[0] || new MediaStream([event.track])
-        remote = stream
+        if (disposed || pc !== connection) return
+        const { track } = event
+        hasVideo = hasVideo || track.kind === 'video'
+        let stream = event.streams?.[0] || null
+        if (!stream) {
+          if (!remote) remote = new MediaStream()
+          if (!remote.getTracks().includes(track)) remote.addTrack(track)
+          stream = remote
+        } else {
+          remote = stream
+        }
+        rtcLog('viewer', 'remote track received', {
+          kind: track.kind,
+          id: track.id,
+          label: track.label,
+          muted: track.muted,
+          readyState: track.readyState,
+          streams: event.streams?.length || 0,
+          settings: track.getSettings?.() || {},
+        })
         setRemoteStream(stream)
-        setMediaState('live')
+        setMediaState('connected')
+
+        const updateFromTrack = () => {
+          if (disposed || pc !== connection) return
+          if (track.readyState === 'ended' || track.muted) {
+            setMediaState('reconnecting')
+          } else if (connection.connectionState === 'connected') {
+            setMediaState('live')
+          }
+        }
+        const onUnmute = () => {
+          rtcLog('viewer', 'remote track unmuted', { kind: track.kind })
+          updateFromTrack()
+        }
+        const onMute = () => {
+          rtcLog('viewer', 'remote track muted', { kind: track.kind })
+          updateFromTrack()
+        }
+        const onEnded = () => {
+          rtcLog('viewer', 'remote track ended', { kind: track.kind })
+          updateFromTrack()
+          if (track.kind === 'video') scheduleNegotiation(900)
+        }
+        track.addEventListener('unmute', onUnmute)
+        track.addEventListener('mute', onMute)
+        track.addEventListener('ended', onEnded)
+        trackListeners.push({ track, onUnmute, onMute, onEnded })
+        updateFromTrack()
       }
       connection.onconnectionstatechange = () => {
         if (disposed || pc !== connection) return
         const next = connection.connectionState
+        setPeerState(next)
+        rtcLog('viewer', `peer connection ${next}`, {
+          ice: connection.iceConnectionState,
+          signaling: connection.signalingState,
+        })
         if (next === 'connected') {
-          setMediaState('live')
+          clearOfferTimer()
+          clearDisconnectTimer()
+          if (!statsLogged) {
+            statsLogged = true
+            logSelectedCandidatePair(connection, 'viewer')
+          }
+          const videoTrack = remote
+            ?.getVideoTracks()
+            .find((track) => track.readyState === 'live')
+          setMediaState(videoTrack && !videoTrack.muted ? 'live' : 'connected')
         } else if (next === 'disconnected') {
           setMediaState('reconnecting')
-          scheduleNegotiation(2200)
+          clearDisconnectTimer()
+          disconnectTimer = window.setTimeout(() => {
+            disconnectTimer = null
+            if (disposed || pc !== connection) return
+            if (connection.connectionState === 'disconnected') {
+              rtcLog('viewer', 'peer stayed disconnected, renegotiating')
+              restartNegotiation(300)
+            }
+          }, 3500)
         } else if (next === 'failed') {
-          setMediaState('reconnecting')
-          scheduleNegotiation(700)
+          setMediaState('failed')
+          rtcLog('viewer', 'peer connection failed, restarting')
+          restartNegotiation(400)
+        } else if (next === 'closed') {
+          setMediaState('idle')
+        }
+      }
+      connection.oniceconnectionstatechange = () => {
+        if (disposed || pc !== connection) return
+        const next = connection.iceConnectionState
+        setIceState(next)
+        rtcLog('viewer', `ICE connection ${next}`, { viewerId })
+        if (next === 'connected' || next === 'completed') {
+          clearDisconnectTimer()
+          if (!statsLogged) {
+            statsLogged = true
+            logSelectedCandidatePair(connection, 'viewer')
+          }
+        } else if (next === 'failed') {
+          setMediaState('failed')
+          restartNegotiation(350)
         }
       }
       return connection
     }
 
+    const armOfferTimer = (connection) => {
+      clearOfferTimer()
+      offerTimer = window.setTimeout(() => {
+        offerTimer = null
+        if (disposed || pc !== connection) return
+        if (
+          connection.connectionState === 'connected' ||
+          connection.iceConnectionState === 'connected' ||
+          connection.iceConnectionState === 'completed'
+        ) {
+          return
+        }
+        rtcLog('viewer', 'negotiation watchdog fired without a connected peer', {
+          peer: connection.connectionState,
+          ice: connection.iceConnectionState,
+          signaling: connection.signalingState,
+        })
+        restartNegotiation(300)
+      }, 12000)
+    }
+
     const negotiate = async () => {
-      if (disposed || !teacherOnline || !viewerId) return
+      if (disposed || !teacherOnline || !cameraLive || !viewerId) return
       try {
         const connection = ensurePeer()
         if (connection.signalingState !== 'stable') return
@@ -707,8 +1156,19 @@ export function useSharedSession(token) {
           offerToReceiveVideo: true,
         })
         await connection.setLocalDescription(offer)
+        // Give ICE gathering a moment so the offer SDP already contains the
+        // LAN/STUN candidates. Trickle ICE still sends any later candidates.
+        await waitForIceGathering(connection, 1800)
+        if (disposed || pc !== connection) return
         sendSignal({ type: 'offer', sdp: connection.localDescription.sdp })
-      } catch {
+        rtcLog('viewer', 'offer sent', {
+          viewerId,
+          sdpBytes: connection.localDescription.sdp.length,
+          iceGathering: connection.iceGatheringState,
+        })
+        armOfferTimer(connection)
+      } catch (error) {
+        rtcLog('viewer', 'failed to create offer', error?.message || String(error))
         closePeer()
         scheduleNegotiation(1200)
       }
@@ -729,14 +1189,19 @@ export function useSharedSession(token) {
     }
 
     const flushIce = async () => {
-      if (!pc) return
-      const queued = pendingIce
-      pendingIce = []
-      for (const candidate of queued) {
-        try {
-          await pc.addIceCandidate(candidate)
-        } catch {
-          // Ignore stale candidates.
+      // Drain candidates repeatedly because they can arrive while an
+      // addIceCandidate call is awaiting.
+      for (let round = 0; round < 8; round += 1) {
+        if (!pc) return
+        const queued = pendingIce
+        if (queued.length === 0) return
+        pendingIce = []
+        for (const candidate of queued) {
+          try {
+            await pc.addIceCandidate(candidate)
+          } catch {
+            // Ignore stale candidates.
+          }
         }
       }
     }
@@ -748,12 +1213,19 @@ export function useSharedSession(token) {
         try {
           if (pc.signalingState !== 'have-local-offer') return
           await pc.setRemoteDescription({ type: 'answer', sdp: signal.sdp })
+          rtcLog('viewer', 'answer applied', {
+            sdpBytes: signal.sdp?.length || 0,
+            peer: pc.connectionState,
+            ice: pc.iceConnectionState,
+          })
           await flushIce()
-        } catch {
+        } catch (error) {
+          rtcLog('viewer', 'answer failed', error?.message || String(error))
           restartNegotiation()
         }
       } else if (signal.type === 'ice') {
         if (!signal.candidate) return
+        rtcLog('viewer', 'remote ICE candidate', summarizeCandidate(signal.candidate))
         if (!pc || !pc.remoteDescription) {
           pendingIce.push(signal.candidate)
           return
@@ -764,6 +1236,11 @@ export function useSharedSession(token) {
           pendingIce.push(signal.candidate)
         }
       }
+    }
+
+    retryMediaRef.current = () => {
+      rtcLog('viewer', 'manual camera retry requested')
+      restartNegotiation(80)
     }
 
     const connect = () => {
@@ -815,23 +1292,35 @@ export function useSharedSession(token) {
             }
             viewerId = nextViewerId
           }
-          if (typeof message.camera === 'string') setCameraStatus(message.camera)
-          if (teacherOnline) scheduleNegotiation(300)
+          if (typeof message.camera === 'string') {
+            cameraLive = message.camera === 'live'
+            setCameraStatus(message.camera)
+          }
+          if (teacherOnline && cameraLive) scheduleNegotiation(300)
         } else if (message.type === 'viewers') {
           if (typeof message.count === 'number') setViewerCount(message.count)
         } else if (message.type === 'teacher') {
           teacherOnline = Boolean(message.connected)
           setTeacherConnected(teacherOnline)
-          if (teacherOnline) {
+          if (teacherOnline && cameraLive) {
             restartNegotiation(250)
           } else {
             closePeer()
           }
         } else if (message.type === 'camera') {
           const next = String(message.status || 'off')
+          cameraLive = next === 'live'
           setCameraStatus(next)
-          if (next === 'live' && teacherOnline && !hasVideo) {
-            restartNegotiation(250)
+          if (cameraLive && teacherOnline) {
+            if (!hasVideo || !pc) {
+              restartNegotiation(250)
+            } else {
+              scheduleNegotiation(500)
+            }
+          } else {
+            // Camera stopped, denied, or restarting: do not keep a black
+            // video stream on screen.
+            closePeer()
           }
         } else if (message.type === 'signal') {
           handleSignal(message.signal)
@@ -892,20 +1381,26 @@ export function useSharedSession(token) {
       if (document.visibilityState === 'visible' && !socket) {
         if (reconnectTimer) window.clearTimeout(reconnectTimer)
         connect()
-      } else if (document.visibilityState === 'visible' && teacherOnline) {
-        if (!pc || pc.connectionState === 'failed' || pc.connectionState === 'disconnected') {
-          restartNegotiation(200)
-        }
+      } else if (
+        document.visibilityState === 'visible' &&
+        teacherOnline &&
+        cameraLive &&
+        (!pc || pc.connectionState === 'failed' || pc.connectionState === 'disconnected')
+      ) {
+        restartNegotiation(200)
       }
     }
     document.addEventListener('visibilitychange', handleVisibility)
 
     return () => {
       disposed = true
+      retryMediaRef.current = null
       document.removeEventListener('visibilitychange', handleVisibility)
       if (reconnectTimer) window.clearTimeout(reconnectTimer)
       if (heartbeat) window.clearInterval(heartbeat)
       if (renegotiateTimer) window.clearTimeout(renegotiateTimer)
+      clearOfferTimer()
+      clearDisconnectTimer()
       if (socket) {
         socket.onclose = null
         try {
@@ -923,6 +1418,14 @@ export function useSharedSession(token) {
     setRetryKey((value) => value + 1)
   }, [])
 
+  const reconnectMedia = useCallback(() => {
+    if (retryMediaRef.current) {
+      retryMediaRef.current()
+    } else {
+      setRetryKey((value) => value + 1)
+    }
+  }, [])
+
   return {
     state,
     status,
@@ -931,6 +1434,10 @@ export function useSharedSession(token) {
     cameraStatus,
     remoteStream,
     mediaState,
+    peerState,
+    iceState,
+    iceGatheringState,
     reconnect,
+    reconnectMedia,
   }
 }
