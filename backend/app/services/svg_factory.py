@@ -59,14 +59,11 @@ def _callout(px, py, tx, ty, label, color=MUTED):
     )
 
 
-def _wrap(title, content, subtitle="OraSketch generated educational visual"):
-    return f'''<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {W} {H}" role="img" aria-label="{escape(title)}">
-  <rect width="{W}" height="{H}" rx="22" fill="#f8fafc"/>
-  {_text(48, 60, title, size=32, fill=INK, weight=700)}
-  {_text(48, 92, subtitle, size=16, fill=MUTED, weight=400)}
-  {_line(48, 114, 912, 114, color="#cbd5e1", width=2)}
+def _wrap(title, content):
+    # Transparent overlay-friendly SVG: no paper background, title bar, or
+    # footer.  Only the diagram, labels, arrows, and annotations are emitted.
+    return f'''<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 100 {W} 520" role="img" aria-label="{escape(title)}">
   {content}
-  {_text(48, 610, "OraSketch • editable SVG diagram", size=13, fill="#94a3b8", weight=400)}
 </svg>'''
 
 
@@ -381,7 +378,6 @@ def _default(topic, labels):
         for index, chip in enumerate(chips)
     )
     content = f'''
-  <rect x="180" y="170" width="600" height="380" rx="26" fill="#ffffff" stroke="#cbd5e1" stroke-width="3"/>
   <circle cx="480" cy="250" r="48" fill="#fef3c7" stroke="{AMBER}" stroke-width="3"/>
   {_text(480, 264, "✦", size=38, fill=AMBER, weight=700, anchor="middle")}
   {_text(480, 315, topic.title() or "Teaching visual", size=28, fill=INK, weight=700, anchor="middle")}

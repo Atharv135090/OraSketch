@@ -7,11 +7,13 @@ import SessionsPage from './orasketch/pages/SessionsPage'
 import SettingsPage from './orasketch/pages/SettingsPage'
 import TrainingPage from './orasketch/pages/TrainingPage'
 import WhiteboardPage from './orasketch/pages/WhiteboardPage'
+import SharedSessionViewer from './orasketch/pages/SharedSessionViewer'
 
 function App() {
   return (
     <Routes>
       <Route path="/" element={<Navigate to="/orasketch" replace />} />
+      <Route path="/orasketch/view/:token" element={<SharedSessionViewer />} />
       <Route path="/orasketch" element={<OraSketchLayout />}>
         <Route index element={<Dashboard />} />
         <Route path="session" element={<LiveSession />} />

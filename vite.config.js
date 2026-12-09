@@ -16,12 +16,14 @@ const proxy = {
 export default defineConfig({
   plugins: [react()],
   server: {
+    host: true,
     watch: {
       ignored: ['**/backend/**', '**/dist/**', '**/scripts/**'],
     },
     proxy,
   },
   preview: {
+    host: true,
     proxy,
   },
 })

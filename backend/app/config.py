@@ -31,3 +31,11 @@ FRONTEND_ORIGINS = [
     ).split(",")
     if origin.strip()
 ]
+FRONTEND_ORIGIN_REGEX = (
+    r"^https?://("
+    r"localhost|127\.0\.0\.1|\[::1\]|"
+    r"10\.\d{1,3}\.\d{1,3}\.\d{1,3}|"
+    r"192\.168\.\d{1,3}\.\d{1,3}|"
+    r"172\.(?:1[6-9]|2\d|3[01])\.\d{1,3}\.\d{1,3}"
+    r")(?::\d+)?$"
+)

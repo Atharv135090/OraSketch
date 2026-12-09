@@ -433,6 +433,32 @@ const Whiteboard = forwardRef(function Whiteboard(
     snapshot()
   }, [snapshot])
 
+  const setActiveVisible = useCallback((visible) => {
+    const canvas = canvasRef.current
+    if (!canvas) return
+    const target = canvas.getActiveObject() || canvas.getObjects().at(-1)
+    if (!target) return
+    target.set({ visible })
+    target.setCoords()
+    canvas.renderAll()
+    snapshot()
+  }, [snapshot])
+
+  const resetActive = useCallback(() => {
+    const canvas = canvasRef.current
+    if (!canvas) return
+    const target = canvas.getActiveObject() || canvas.getObjects().at(-1)
+    if (!target) return
+    target.set({
+      left: (canvas.getWidth() - target.getScaledWidth()) / 2,
+      top: (canvas.getHeight() - target.getScaledHeight()) / 2,
+      angle: 0,
+    })
+    target.setCoords()
+    canvas.renderAll()
+    snapshot()
+  }, [snapshot])
+
   useImperativeHandle(
     ref,
     () => ({
@@ -460,6 +486,8 @@ const Whiteboard = forwardRef(function Whiteboard(
       scaleActive,
       rotateActive,
       setActiveColor,
+      setActiveVisible,
+      resetActive,
       getJSON: () => {
         const canvas = canvasRef.current
         return canvas ? JSON.stringify(canvas.toJSON()) : null
@@ -488,9 +516,11 @@ const Whiteboard = forwardRef(function Whiteboard(
       redo,
       removeLast,
       restore,
+      resetActive,
       rotateActive,
       scaleActive,
       setActiveColor,
+      setActiveVisible,
       setDrawing,
       undo,
     ],

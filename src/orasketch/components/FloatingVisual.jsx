@@ -1,5 +1,6 @@
 import {
   forwardRef,
+  useCallback,
   useEffect,
   useImperativeHandle,
   useRef,
@@ -7,34 +8,99 @@ import {
 } from 'react'
 import { Eye, EyeOff, Maximize2, RotateCw, X } from 'lucide-react'
 import { imageProxyUrl } from '../services/api'
+import ThreeDVisual from './ThreeDVisual'
+
+const MIN_WIDTH = 170
+const MIN_HEIGHT = 120
 
 const FloatingVisual = forwardRef(function FloatingVisual(
-  { visual, onRemove, className = '' },
+  {
+    visual,
+    onRemove,
+    onFrameChange,
+    onModelStateChange,
+    className = '',
+  },
   ref,
 ) {
+  const containerRef = useRef(null)
+  const threeDRef = useRef(null)
+  const parentSizeRef = useRef({ width: 640, height: 400 })
   const [frame, setFrame] = useState({
-    x: 26,
-    y: 26,
-    width: 360,
-    height: 240,
+    x: 22,
+    y: 22,
+    width: 380,
+    height: 250,
     rotation: 0,
     hidden: false,
   })
   const frameRef = useRef(frame)
   frameRef.current = frame
 
-  useEffect(() => {
-    if (!visual) return
-    setFrame((current) => ({
-      ...current,
-      x: 22,
-      y: 22,
-      width: 360,
-      height: 240,
+  const measureParent = useCallback(() => {
+    const rect = containerRef.current?.parentElement?.getBoundingClientRect()
+    if (rect?.width > 0 && rect?.height > 0) {
+      parentSizeRef.current = { width: rect.width, height: rect.height }
+    }
+    return parentSizeRef.current
+  }, [])
+
+  const defaultFrame = useCallback(() => {
+    const { width: parentWidth, height: parentHeight } = measureParent()
+    const width = Math.max(
+      MIN_WIDTH,
+      Math.min(420, parentWidth * 0.72, parentHeight * 1.28),
+    )
+    const height = Math.max(
+      MIN_HEIGHT,
+      Math.min(parentHeight * 0.78, width / 1.5),
+    )
+    return {
+      x: 18,
+      y: 18,
+      width,
+      height,
       rotation: 0,
       hidden: false,
-    }))
-  }, [visual])
+    }
+  }, [measureParent])
+
+  const visualKey = visual
+    ? visual.id || `${visual.type || 'visual'}:${visual.model || visual.title || ''}`
+    : ''
+
+  useEffect(() => {
+    if (!visualKey) return
+    setFrame(defaultFrame())
+  }, [defaultFrame, visualKey])
+
+  const reportFrame = useCallback(
+    (nextFrame) => {
+      if (!onFrameChange) return
+      const { width: parentWidth, height: parentHeight } = measureParent()
+      onFrameChange({
+        x: Number((nextFrame.x / parentWidth).toFixed(4)),
+        y: Number((nextFrame.y / parentHeight).toFixed(4)),
+        width: Number((nextFrame.width / parentWidth).toFixed(4)),
+        height: Number((nextFrame.height / parentHeight).toFixed(4)),
+        rotation: nextFrame.rotation,
+        hidden: nextFrame.hidden,
+      })
+    },
+    [measureParent, onFrameChange],
+  )
+
+  useEffect(() => {
+    reportFrame(frame)
+  }, [frame, reportFrame])
+
+  useEffect(() => {
+    const parent = containerRef.current?.parentElement
+    if (!parent || typeof ResizeObserver === 'undefined') return undefined
+    const observer = new ResizeObserver(() => reportFrame(frameRef.current))
+    observer.observe(parent)
+    return () => observer.disconnect()
+  }, [reportFrame])
 
   const beginDrag = (event) => {
     if (event.button !== 0) return
@@ -43,12 +109,25 @@ const FloatingVisual = forwardRef(function FloatingVisual(
     const startX = event.clientX
     const startY = event.clientY
     const origin = { ...frameRef.current }
+    const { width: parentWidth, height: parentHeight } = measureParent()
 
     const move = (moveEvent) => {
       setFrame((current) => ({
         ...current,
-        x: Math.max(0, origin.x + moveEvent.clientX - startX),
-        y: Math.max(0, origin.y + moveEvent.clientY - startY),
+        x: Math.max(
+          0,
+          Math.min(
+            parentWidth - Math.min(origin.width, parentWidth),
+            origin.x + moveEvent.clientX - startX,
+          ),
+        ),
+        y: Math.max(
+          0,
+          Math.min(
+            parentHeight - Math.min(origin.height, parentHeight),
+            origin.y + moveEvent.clientY - startY,
+          ),
+        ),
       }))
     }
     const end = () => {
@@ -67,22 +146,31 @@ const FloatingVisual = forwardRef(function FloatingVisual(
     const startY = event.clientY
     const origin = { ...frameRef.current }
     const ratio = origin.width / Math.max(origin.height, 1)
+    const { width: parentWidth, height: parentHeight } = measureParent()
 
     const move = (moveEvent) => {
-      const nextWidth = Math.max(160, origin.width + moveEvent.clientX - startX)
+      const nextWidth = Math.max(
+        MIN_WIDTH,
+        origin.width + moveEvent.clientX - startX,
+      )
       const nextHeight = Math.max(
-        120,
+        MIN_HEIGHT,
         origin.height + moveEvent.clientY - startY,
       )
       const widthFromHeight = nextHeight * ratio
-      const width =
+      let width =
         Math.abs(nextWidth - origin.width) > Math.abs(widthFromHeight - origin.width)
           ? nextWidth
           : widthFromHeight
+      width = Math.min(width, Math.max(MIN_WIDTH, parentWidth - origin.x))
+      const height = Math.min(
+        width / ratio,
+        Math.max(MIN_HEIGHT, parentHeight - origin.y),
+      )
       setFrame((current) => ({
         ...current,
         width,
-        height: width / ratio,
+        height,
       }))
     }
     const end = () => {
@@ -103,8 +191,8 @@ const FloatingVisual = forwardRef(function FloatingVisual(
     resize: (factor) =>
       setFrame((current) => ({
         ...current,
-        width: Math.max(160, current.width * factor),
-        height: Math.max(110, current.height * factor),
+        width: Math.max(MIN_WIDTH, current.width * factor),
+        height: Math.max(MIN_HEIGHT, current.height * factor),
       })),
     rotate: (degrees) =>
       setFrame((current) => ({
@@ -113,16 +201,12 @@ const FloatingVisual = forwardRef(function FloatingVisual(
       })),
     hide: () => setFrame((current) => ({ ...current, hidden: true })),
     show: () => setFrame((current) => ({ ...current, hidden: false })),
-    reset: () =>
-      setFrame({
-        x: 22,
-        y: 22,
-        width: 360,
-        height: 240,
-        rotation: 0,
-        hidden: false,
-      }),
+    reset: () => setFrame(defaultFrame()),
     remove: () => onRemove?.(),
+    rotateModel: (x, y) => threeDRef.current?.rotateModel(x, y),
+    zoomModel: (factor) => threeDRef.current?.zoomModel(factor),
+    resetModel: () => threeDRef.current?.resetModel(),
+    toggleAutoRotate: () => threeDRef.current?.toggleAutoRotate(),
   }))
 
   if (!visual) return null
@@ -141,7 +225,8 @@ const FloatingVisual = forwardRef(function FloatingVisual(
 
   return (
     <div
-      className={`os-floating-visual ${className}`}
+      ref={containerRef}
+      className={`os-floating-visual is-${visual.type || 'image'} ${className}`}
       style={{
         left: `${frame.x}px`,
         top: `${frame.y}px`,
@@ -162,22 +247,13 @@ const FloatingVisual = forwardRef(function FloatingVisual(
             type="button"
             title="Reset position and size"
             onPointerDown={(event) => event.stopPropagation()}
-            onClick={() =>
-              setFrame({
-                x: 22,
-                y: 22,
-                width: 360,
-                height: 240,
-                rotation: 0,
-                hidden: false,
-              })
-            }
+            onClick={() => setFrame(defaultFrame())}
           >
             <Maximize2 size={13} />
           </button>
           <button
             type="button"
-            title="Rotate"
+            title="Rotate visual frame"
             onPointerDown={(event) => event.stopPropagation()}
             onClick={() =>
               setFrame((current) => ({
@@ -207,11 +283,19 @@ const FloatingVisual = forwardRef(function FloatingVisual(
         </div>
       </div>
 
-      <div className="os-floating-body">
+      <div className={`os-floating-body is-${visual.type || 'image'}`}>
         {visual.type === 'svg' ? (
           <div
             className="os-floating-svg"
             dangerouslySetInnerHTML={{ __html: visual.svg }}
+          />
+        ) : visual.type === '3d' ? (
+          <ThreeDVisual
+            key={visual.id || visual.model || '3d-model'}
+            ref={threeDRef}
+            model={visual.model || 'cube'}
+            initialAutoRotate={visual.model === 'solar'}
+            onStateChange={onModelStateChange}
           />
         ) : (
           <img

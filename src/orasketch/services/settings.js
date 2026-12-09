@@ -6,11 +6,22 @@ const DEFAULTS = {
   showCommandSuggestions: true,
 }
 
+const CAMERA_LAYOUT_ALIASES = {
+  full: 'camera',
+  pip: 'whiteboard',
+}
+
+const CAMERA_LAYOUTS = new Set(['split', 'camera', 'whiteboard'])
+
 export function getSettings() {
   try {
     const raw = localStorage.getItem(STORAGE_KEY)
     const parsed = raw ? JSON.parse(raw) : {}
-    return { ...DEFAULTS, ...parsed }
+    const settings = { ...DEFAULTS, ...parsed }
+    settings.cameraLayout =
+      CAMERA_LAYOUT_ALIASES[settings.cameraLayout] ||
+      (CAMERA_LAYOUTS.has(settings.cameraLayout) ? settings.cameraLayout : DEFAULTS.cameraLayout)
+    return settings
   } catch {
     return { ...DEFAULTS }
   }

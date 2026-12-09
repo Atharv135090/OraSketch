@@ -176,15 +176,15 @@ export default function SettingsPage() {
           </div>
 
           <div className="os-form-field">
-            <label htmlFor="os-camera-layout">Default camera layout</label>
+            <label htmlFor="os-camera-layout">Default live view</label>
             <select
               id="os-camera-layout"
               value={settings.cameraLayout}
               onChange={(event) => updateSetting('cameraLayout', event.target.value)}
             >
-              <option value="split">Split screen</option>
-              <option value="pip">Floating picture-in-picture</option>
-              <option value="full">Full camera</option>
+              <option value="split">Split view</option>
+              <option value="camera">Camera focus</option>
+              <option value="whiteboard">Whiteboard focus</option>
             </select>
             <small>Applied when a new live teaching session opens.</small>
           </div>

@@ -5,9 +5,8 @@ import {
   CameraOff,
   LayoutPanelTop,
   Maximize,
-  PictureInPicture2,
+  Minimize,
   ScanFace,
-  Square,
 } from 'lucide-react'
 import FloatingVisual from './FloatingVisual'
 
@@ -16,11 +15,15 @@ export default function CameraPanel({
   onCameraChange,
   displayMode,
   onDisplayModeChange,
-  mode,
-  onModeChange,
   overlay,
   overlayRef,
   onRemoveOverlay,
+  onOverlayFrameChange,
+  onOverlayModelChange,
+  forceOverlay = false,
+  isFullscreen = false,
+  onEnterFullscreen,
+  onExitFullscreen,
   className = '',
 }) {
   const videoRef = useRef(null)
@@ -90,25 +93,8 @@ export default function CameraPanel({
     [stopCamera],
   )
 
-  const toggleFullscreen = async () => {
-    const element = containerRef.current
-    if (!element) return
-    try {
-      if (!document.fullscreenElement) {
-        await element.requestFullscreen()
-      } else {
-        await document.exitFullscreen()
-      }
-    } catch {
-      // Fullscreen may be blocked; the layout still works.
-    }
-  }
-
-  const modes = [
-    { id: 'split', label: 'Split', icon: Square },
-    { id: 'pip', label: 'PiP', icon: PictureInPicture2 },
-    { id: 'full', label: 'Full', icon: Maximize },
-  ]
+  const showOverlay =
+    Boolean(overlay) && (displayMode === 'CAMERA_OVERLAY' || forceOverlay)
 
   return (
     <section className={`os-camera-panel ${className}`} ref={containerRef}>
@@ -147,15 +133,17 @@ export default function CameraPanel({
           </div>
         )}
 
-        {displayMode === 'CAMERA_OVERLAY' && overlay && (
+        {showOverlay && (
           <FloatingVisual
             ref={overlayRef}
             visual={overlay}
             onRemove={onRemoveOverlay}
+            onFrameChange={onOverlayFrameChange}
+            onModelStateChange={onOverlayModelChange}
           />
         )}
 
-        {displayMode === 'CAMERA_OVERLAY' && !overlay && (
+        {!showOverlay && (displayMode === 'CAMERA_OVERLAY' || forceOverlay) && (
           <div className="os-camera-overlay-hint">
             <ScanFace size={17} />
             Ask the assistant for a visual to place it here.
@@ -164,7 +152,9 @@ export default function CameraPanel({
 
         <div className="os-camera-corner-label">
           <span className={`os-status-dot ${cameraOn ? 'live' : ''}`} />
-          {displayMode === 'CAMERA_OVERLAY' ? 'AI overlay mode' : 'Camera preview'}
+          {displayMode === 'CAMERA_OVERLAY' || forceOverlay
+            ? 'AI overlay mode'
+            : 'Camera preview'}
         </div>
       </div>
 
@@ -176,48 +166,37 @@ export default function CameraPanel({
       )}
 
       <div className="os-camera-controls">
-        <button
-          type="button"
-          className={`os-btn os-btn-sm ${
-            displayMode === 'CAMERA_OVERLAY' ? 'os-btn-primary' : 'os-btn-ghost'
-          }`}
-          onClick={() =>
-            onDisplayModeChange?.(
-              displayMode === 'CAMERA_OVERLAY' ? 'WHITEBOARD' : 'CAMERA_OVERLAY',
-            )
-          }
-        >
-          {displayMode === 'CAMERA_OVERLAY' ? (
-            <LayoutPanelTop size={15} />
-          ) : (
-            <ScanFace size={15} />
-          )}
-          {displayMode === 'CAMERA_OVERLAY' ? 'Whiteboard mode' : 'Overlay visual'}
-        </button>
+        {!forceOverlay && (
+          <button
+            type="button"
+            className={`os-btn os-btn-sm ${
+              displayMode === 'CAMERA_OVERLAY' ? 'os-btn-primary' : 'os-btn-ghost'
+            }`}
+            onClick={() =>
+              onDisplayModeChange?.(
+                displayMode === 'CAMERA_OVERLAY' ? 'WHITEBOARD' : 'CAMERA_OVERLAY',
+              )
+            }
+          >
+            {displayMode === 'CAMERA_OVERLAY' ? (
+              <LayoutPanelTop size={15} />
+            ) : (
+              <ScanFace size={15} />
+            )}
+            {displayMode === 'CAMERA_OVERLAY' ? 'Whiteboard mode' : 'Overlay visual'}
+          </button>
+        )}
         <button
           type="button"
           className="os-btn os-btn-ghost os-btn-sm"
-          onClick={toggleFullscreen}
+          onClick={() => {
+            if (isFullscreen) onExitFullscreen?.()
+            else onEnterFullscreen?.()
+          }}
         >
-          <Maximize size={15} /> Fullscreen
+          {isFullscreen ? <Minimize size={15} /> : <Maximize size={15} />}
+          {isFullscreen ? 'Exit fullscreen' : 'Fullscreen'}
         </button>
-      </div>
-
-      <div className="os-camera-modes" role="group" aria-label="Camera layout">
-        {modes.map((item) => {
-          const Icon = item.icon
-          return (
-            <button
-              key={item.id}
-              type="button"
-              className={`os-mode-btn ${mode === item.id ? 'active' : ''}`}
-              onClick={() => onModeChange?.(item.id)}
-              title={`${item.label} camera layout`}
-            >
-              <Icon size={14} /> {item.label}
-            </button>
-          )
-        })}
       </div>
     </section>
   )

@@ -8,20 +8,22 @@ import {
   Mic,
   MicOff,
   Monitor,
+  PanelRightClose,
   ScanFace,
   Send,
   Sparkles,
   Wand2,
+  X,
 } from 'lucide-react'
 import { imageProxyUrl } from '../services/api'
 
 const SUGGESTIONS = [
   'Show me a square',
-  'Explain photosynthesis',
-  'Find an image of the human heart',
-  'Compare square and rectangle',
-  'Add labels',
-  'Explain the solar system',
+  'Show a 3D human heart',
+  'Show the solar system',
+  'Place the diagram over the camera',
+  'Move the visual to the left',
+  'Make the visual larger',
 ]
 
 function formatTime(value) {
@@ -52,6 +54,10 @@ export default function AssistantPanel({
   busy,
   currentVisual,
   showSuggestions = true,
+  collapsed = false,
+  onCollapse,
+  commandError = '',
+  onDismissError,
 }) {
   const [input, setInput] = useState('')
 
@@ -64,7 +70,7 @@ export default function AssistantPanel({
   }
 
   return (
-    <aside className="os-assistant">
+    <aside className={`os-assistant ${collapsed ? 'is-collapsed' : ''}`}>
       <div className="os-assistant-head">
         <div>
           <span className="os-eyebrow">
@@ -72,10 +78,23 @@ export default function AssistantPanel({
           </span>
           <h2>Speak. Visualize. Teach.</h2>
         </div>
-        <span className={`os-status-pill ${isListening ? 'live' : ''}`}>
-          <span className="os-status-dot" />
-          {isListening ? 'Listening' : 'Ready'}
-        </span>
+        <div className="os-assistant-head-actions">
+          <span className={`os-status-pill ${isListening ? 'live' : ''}`}>
+            <span className="os-status-dot" />
+            {isListening ? 'Listening' : 'Ready'}
+          </span>
+          {onCollapse && (
+            <button
+              type="button"
+              className="os-assistant-collapse"
+              onClick={onCollapse}
+              title="Collapse AI panel"
+              aria-label="Collapse AI panel"
+            >
+              <PanelRightClose size={15} />
+            </button>
+          )}
+        </div>
       </div>
 
       <div className="os-transcript-card">
@@ -155,6 +174,22 @@ export default function AssistantPanel({
           </button>
         </div>
       </form>
+
+      {commandError && (
+        <div className="os-inline-alert os-assistant-error">
+          <AlertCircle size={14} />
+          <span>{commandError}</span>
+          <button
+            type="button"
+            className="os-inline-dismiss"
+            onClick={onDismissError}
+            title="Dismiss"
+            aria-label="Dismiss error"
+          >
+            <X size={13} />
+          </button>
+        </div>
+      )}
 
       {showSuggestions && (
         <div className="os-suggestion-row">
