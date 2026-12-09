@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useParams } from 'react-router-dom'
 import * as fabric from 'fabric'
 import {
@@ -32,13 +32,17 @@ function statusLabel(status, teacherConnected) {
   return teacherConnected ? 'Live' : 'Waiting for teacher'
 }
 
-function cameraLabel(cameraStatus, mediaState, hasStream) {
-  if (hasStream) return 'Live camera'
+function cameraLabel(cameraStatus, mediaState, live, playbackState) {
+  if (live) return 'Live camera'
+  if (playbackState === 'blocked') return 'Tap to start camera'
+  if (playbackState === 'error') return 'Video playback error'
   if (cameraStatus === 'denied') return 'Camera permission denied'
   if (cameraStatus === 'unavailable') return 'Camera unavailable'
   if (cameraStatus === 'error') return 'Camera error'
   if (cameraStatus === 'off' || cameraStatus === 'idle') return 'Camera off'
-  if (mediaState === 'reconnecting') return 'Reconnecting camera…'
+  if (mediaState === 'reconnecting' || mediaState === 'failed') {
+    return 'Reconnecting camera…'
+  }
   return 'Connecting camera…'
 }
 
@@ -172,22 +176,235 @@ function WhiteboardSnapshot({ json }) {
   )
 }
 
+/**
+ * Attach the remote stream and only report `live` after the phone actually
+ * presents a video frame. A MediaStream can exist for tens of seconds before
+ * ICE finds a path, and mobile autoplay can reject playback; neither should be
+ * labelled as a live camera.
+ */
+function useVideoPlayback(remoteStream) {
+  const videoRef = useRef(null)
+  const [playback, setPlayback] = useState({
+    state: 'idle',
+    width: 0,
+    height: 0,
+    error: '',
+  })
+  const playRef = useRef(null)
+
+  useEffect(() => {
+    const video = videoRef.current
+    if (!video || !remoteStream) {
+      setPlayback({ state: 'idle', width: 0, height: 0, error: '' })
+      return undefined
+    }
+
+    let disposed = false
+    let frameHandle = null
+    let pollTimer = null
+    let retryTimer = null
+    let lastTime = -1
+    let currentState = 'waiting'
+
+    const update = (next, error = '') => {
+      if (disposed) return
+      currentState = next
+      setPlayback((previous) => {
+        const width = video.videoWidth || 0
+        const height = video.videoHeight || 0
+        if (
+          previous.state === next &&
+          previous.width === width &&
+          previous.height === height &&
+          previous.error === error
+        ) {
+          return previous
+        }
+        return { state: next, width, height, error }
+      })
+    }
+
+    const cancelFrame = () => {
+      if (
+        frameHandle != null &&
+        typeof video.cancelVideoFrameCallback === 'function'
+      ) {
+        try {
+          video.cancelVideoFrameCallback(frameHandle)
+        } catch {
+          // The element may already be detached.
+        }
+      }
+      frameHandle = null
+    }
+
+    const scheduleFrame = () => {
+      if (disposed || frameHandle != null) return
+      if (typeof video.requestVideoFrameCallback !== 'function') return
+      try {
+        frameHandle = video.requestVideoFrameCallback(() => {
+          frameHandle = null
+          if (disposed) return
+          if (video.videoWidth > 0 && video.videoHeight > 0) update('live')
+          scheduleFrame()
+        })
+      } catch {
+        // Fall back to the current-time poll below.
+      }
+    }
+
+    const poll = () => {
+      if (disposed) return
+      const hasSize = video.videoWidth > 0 && video.videoHeight > 0
+      const progressed =
+        video.readyState >= 2 && !video.paused && video.currentTime !== lastTime
+      if (hasSize && progressed) {
+        lastTime = video.currentTime
+        if (currentState !== 'live') update('live')
+        scheduleFrame()
+      }
+      pollTimer = window.setTimeout(poll, 500)
+    }
+
+    const play = async () => {
+      if (disposed) return
+      try {
+        video.muted = true
+        video.defaultMuted = true
+        video.playsInline = true
+        video.setAttribute('playsinline', '')
+        video.setAttribute('webkit-playsinline', '')
+        if (video.srcObject !== remoteStream) video.srcObject = remoteStream
+        if (video.paused) await video.play()
+        if (disposed) return
+        if (currentState !== 'live') update('starting')
+        scheduleFrame()
+      } catch (error) {
+        if (disposed) return
+        const blocked = error?.name === 'NotAllowedError'
+        update(
+          blocked ? 'blocked' : 'error',
+          error?.message || 'Video playback was blocked by this browser.',
+        )
+        if (!blocked) {
+          if (retryTimer) window.clearTimeout(retryTimer)
+          retryTimer = window.setTimeout(play, 1000)
+        }
+      }
+    }
+
+    const onLoadedMetadata = () => {
+      if (!disposed && currentState !== 'live') update('starting')
+      scheduleFrame()
+      play()
+    }
+    const onCanPlay = () => play()
+    const onPlaying = () => {
+      if (!disposed && currentState !== 'live' && currentState !== 'blocked') {
+        update('starting')
+      }
+      scheduleFrame()
+    }
+    const onWaiting = () => {
+      if (!disposed && currentState !== 'live' && currentState !== 'blocked') {
+        update('waiting')
+      }
+    }
+    const onStalled = onWaiting
+    const onError = () => {
+      update(
+        'error',
+        video.error?.message || 'This phone could not play the camera stream.',
+      )
+    }
+    const onVisibility = () => {
+      if (document.visibilityState === 'visible') play()
+    }
+
+    video.addEventListener('loadedmetadata', onLoadedMetadata)
+    video.addEventListener('canplay', onCanPlay)
+    video.addEventListener('playing', onPlaying)
+    video.addEventListener('waiting', onWaiting)
+    video.addEventListener('stalled', onStalled)
+    video.addEventListener('error', onError)
+    document.addEventListener('visibilitychange', onVisibility)
+
+    update('waiting')
+    play()
+    poll()
+    retryTimer = window.setTimeout(() => {
+      if (!disposed && video.paused && currentState !== 'blocked') play()
+    }, 1500)
+    playRef.current = play
+
+    return () => {
+      disposed = true
+      playRef.current = null
+      cancelFrame()
+      if (pollTimer) window.clearTimeout(pollTimer)
+      if (retryTimer) window.clearTimeout(retryTimer)
+      video.removeEventListener('loadedmetadata', onLoadedMetadata)
+      video.removeEventListener('canplay', onCanPlay)
+      video.removeEventListener('playing', onPlaying)
+      video.removeEventListener('waiting', onWaiting)
+      video.removeEventListener('stalled', onStalled)
+      video.removeEventListener('error', onError)
+      document.removeEventListener('visibilitychange', onVisibility)
+      if (video.srcObject === remoteStream) video.srcObject = null
+    }
+  }, [remoteStream])
+
+  const playNow = useCallback(() => {
+    playRef.current?.()
+  }, [])
+
+  return { videoRef, playback, playNow }
+}
+
 function CameraFeed({
-  videoRef,
   remoteStream,
   cameraStatus,
   mediaState,
+  peerState,
+  iceState,
+  onRetryMedia,
   className = '',
   showBadge = true,
 }) {
+  const { videoRef, playback, playNow } = useVideoPlayback(remoteStream)
+  const [stalled, setStalled] = useState(false)
   const hasStream = Boolean(remoteStream)
+  const live = playback.state === 'live'
+  const blocked = playback.state === 'blocked'
+  const failed = playback.state === 'error'
   const off =
     cameraStatus === 'denied' ||
     cameraStatus === 'unavailable' ||
     cameraStatus === 'error'
+  const label = cameraLabel(
+    cameraStatus,
+    mediaState,
+    live,
+    playback.state,
+  )
+
+  useEffect(() => {
+    if (!hasStream || live || blocked) {
+      setStalled(false)
+      return undefined
+    }
+    const timer = window.setTimeout(() => setStalled(true), 9000)
+    return () => window.clearTimeout(timer)
+  }, [blocked, hasStream, live, remoteStream])
 
   return (
-    <div className={`os-viewer-camera-feed ${className}`}>
+    <div
+      className={`os-viewer-camera-feed ${className}`}
+      data-peer-state={peerState || 'new'}
+      data-ice-state={iceState || 'new'}
+      data-media-state={mediaState || 'idle'}
+      data-video-state={playback.state}
+    >
       {hasStream ? (
         <video
           ref={videoRef}
@@ -195,12 +412,13 @@ function CameraFeed({
           autoPlay
           muted
           playsInline
+          onClick={playNow}
         />
       ) : (
         <div className="os-viewer-camera-placeholder">
           {off ? <CameraOff size={30} /> : <Camera size={30} />}
           {!off && <Loader2 size={18} className="spin" />}
-          <strong>{cameraLabel(cameraStatus, mediaState, hasStream)}</strong>
+          <strong>{label}</strong>
           <span>
             {off
               ? 'The teacher can still share the whiteboard and diagrams.'
@@ -208,10 +426,59 @@ function CameraFeed({
           </span>
         </div>
       )}
+
+      {hasStream && !live && (
+        <div
+          className={`os-viewer-camera-waiting ${blocked ? 'is-actionable' : ''}`}
+        >
+          {blocked ? (
+            <button type="button" className="os-viewer-play-button" onClick={playNow}>
+              <Video size={22} />
+              <strong>Tap to start camera</strong>
+              <span>Your browser blocked autoplay.</span>
+            </button>
+          ) : failed ? (
+            <>
+              <CameraOff size={24} />
+              <strong>Video could not start</strong>
+              <span>{playback.error || 'Tap reconnect to try again.'}</span>
+            </>
+          ) : (
+            <>
+              <Loader2 size={22} className="spin" />
+              <strong>
+                {mediaState === 'reconnecting'
+                  ? 'Reconnecting camera…'
+                  : stalled
+                    ? 'Camera connected, waiting for video'
+                    : 'Starting video…'}
+              </strong>
+              <span>
+                {stalled
+                  ? 'The connection is open but no video frames arrived.'
+                  : 'Connecting the teacher’s camera to this device.'}
+              </span>
+            </>
+          )}
+          {(failed || stalled || mediaState === 'failed') && onRetryMedia && (
+            <button
+              type="button"
+              className="os-btn os-btn-ghost os-btn-sm"
+              onClick={onRetryMedia}
+            >
+              <RefreshCw size={13} /> Reconnect camera
+            </button>
+          )}
+        </div>
+      )}
+
       {showBadge && (
-        <span className={`os-viewer-camera-badge ${hasStream ? 'is-live' : ''}`}>
-          {hasStream ? <Video size={12} /> : <CameraOff size={12} />}
-          {cameraLabel(cameraStatus, mediaState, hasStream)}
+        <span
+          className={`os-viewer-camera-badge ${live ? 'is-live' : ''}`}
+          title={`connection=${peerState || 'new'}, ice=${iceState || 'new'}, video=${playback.state}`}
+        >
+          {live ? <Video size={12} /> : <CameraOff size={12} />}
+          {label}
         </span>
       )}
     </div>
@@ -227,9 +494,11 @@ export default function SharedSessionViewer() {
     cameraStatus,
     remoteStream,
     mediaState,
+    peerState,
+    iceState,
     reconnect,
+    reconnectMedia,
   } = useSharedSession(token)
-  const videoRef = useRef(null)
 
   const topic = state?.topic || 'Live teaching session'
   const visual = state?.visual || null
@@ -265,15 +534,6 @@ export default function SharedSessionViewer() {
       transform: `rotate(${overlayFrame.rotation || 0}deg)`,
     }
   }, [overlayFrame])
-
-  useEffect(() => {
-    const element = videoRef.current
-    if (!element) return
-    if (element.srcObject !== remoteStream) {
-      element.srcObject = remoteStream || null
-      if (remoteStream) element.play().catch(() => {})
-    }
-  }, [layout, remoteStream])
 
   const label = statusLabel(status, teacherConnected)
   const connected = status === 'connected'
@@ -382,10 +642,12 @@ export default function SharedSessionViewer() {
           ) : layout === 'camera' ? (
             <div className="os-viewer-stage os-viewer-stage-camera">
               <CameraFeed
-                videoRef={videoRef}
                 remoteStream={remoteStream}
                 cameraStatus={cameraStatus}
                 mediaState={mediaState}
+                peerState={peerState}
+                iceState={iceState}
+                onRetryMedia={reconnectMedia}
               />
 
               {overlayVisible && is3D && overlayVisual?.type === '3d' && (

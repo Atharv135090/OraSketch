@@ -1162,6 +1162,7 @@ export default function LiveSession() {
         <CameraPanel
           cameraOn={cameraOn}
           onCameraChange={setCameraOn}
+          onStreamChange={setTeacherCameraStream}
           displayMode={displayMode}
           onDisplayModeChange={handleDisplayMode}
           overlay={overlayVisual}
