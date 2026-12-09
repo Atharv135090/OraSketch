@@ -695,10 +695,12 @@ export default function SharedSessionViewer() {
             <div className="os-viewer-split">
               <div className="os-viewer-stage os-viewer-stage-camera">
                 <CameraFeed
-                  videoRef={videoRef}
                   remoteStream={remoteStream}
                   cameraStatus={cameraStatus}
                   mediaState={mediaState}
+                  peerState={peerState}
+                  iceState={iceState}
+                  onRetryMedia={reconnectMedia}
                 />
               </div>
               <div className="os-viewer-stage os-viewer-stage-board">
@@ -734,10 +736,12 @@ export default function SharedSessionViewer() {
               )}
               <div className="os-viewer-pip">
                 <CameraFeed
-                  videoRef={videoRef}
                   remoteStream={remoteStream}
                   cameraStatus={cameraStatus}
                   mediaState={mediaState}
+                  peerState={peerState}
+                  iceState={iceState}
+                  onRetryMedia={reconnectMedia}
                   showBadge={false}
                 />
               </div>
