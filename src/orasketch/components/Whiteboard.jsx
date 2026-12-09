@@ -34,12 +34,22 @@ import {
 
 const WHITEBOARD_BG = '#f8fafc'
 
+function serializeCanvas(canvas) {
+  if (!canvas) return null
+  const json = canvas.toJSON()
+  json.width = canvas.getWidth()
+  json.height = canvas.getHeight()
+  json.background = WHITEBOARD_BG
+  return JSON.stringify(json)
+}
+
 const Whiteboard = forwardRef(function Whiteboard(
   {
     className = '',
     onReady,
     onSelectionChange,
     onObjectCountChange,
+    onChange,
     filename = 'orasketch-whiteboard',
   },
   ref,
@@ -82,7 +92,8 @@ const Whiteboard = forwardRef(function Whiteboard(
     canvas.renderAll()
     historyRef.current.suspended = false
     notifyCount(canvas.getObjects().length)
-  }, [notifyCount])
+    onChange?.(serializeCanvas(canvas))
+  }, [notifyCount, onChange])
 
   useEffect(() => {
     const element = canvasElementRef.current
@@ -112,6 +123,7 @@ const Whiteboard = forwardRef(function Whiteboard(
     const handleChange = () => {
       notifyCount(canvas.getObjects().length)
       snapshot()
+      onChange?.(serializeCanvas(canvas))
     }
 
     canvas.on('object:added', handleChange)
@@ -147,7 +159,7 @@ const Whiteboard = forwardRef(function Whiteboard(
       canvasRef.current = null
       setIsReady(false)
     }
-  }, [notifyCount, onObjectCountChange, onReady, onSelectionChange, snapshot])
+  }, [notifyCount, onObjectCountChange, onChange, onReady, onSelectionChange, snapshot])
 
   const addShape = useCallback(
     (type) => {
@@ -490,7 +502,7 @@ const Whiteboard = forwardRef(function Whiteboard(
       resetActive,
       getJSON: () => {
         const canvas = canvasRef.current
-        return canvas ? JSON.stringify(canvas.toJSON()) : null
+        return canvas ? serializeCanvas(canvas) : null
       },
       loadJSON: async (json) => {
         if (!json) return

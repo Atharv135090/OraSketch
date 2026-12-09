@@ -130,6 +130,7 @@ export default function LiveSession() {
   const executeLocalCommandRef = useRef(null)
   const pendingJSONRef = useRef(null)
   const statusTimerRef = useRef(null)
+  const boardChangeTimerRef = useRef(null)
   const lastCommandRef = useRef({ text: '', at: 0 })
   const sessionStartedRef = useRef(new Date().toISOString())
   const gridRef = useRef(null)
@@ -161,6 +162,7 @@ export default function LiveSession() {
   const [assistantBusy, setAssistantBusy] = useState(false)
   const [statusMessage, setStatusMessage] = useState('')
   const [overlayFrame, setOverlayFrame] = useState(null)
+  const [boardSnapshot, setBoardSnapshot] = useState(null)
   const [modelState, setModelState] = useState(null)
   const [share, setShare] = useState(null)
   const [shareModalOpen, setShareModalOpen] = useState(false)
@@ -180,23 +182,28 @@ export default function LiveSession() {
   viewModeRef.current = viewMode
 
   const sharePayload = useMemo(() => {
-    let sharedVisual = null
-    if (currentVisual) {
-      sharedVisual = {
-        id: currentVisual.id || currentVisual.title || currentVisual.type,
-        type: currentVisual.type || 'image',
-        title: currentVisual.title || '',
-        labels: Array.isArray(currentVisual.labels) ? currentVisual.labels : [],
+    const serializeVisual = (visual) => {
+      if (!visual) return null
+      const shared = {
+        id: visual.id || visual.title || visual.type,
+        type: visual.type || 'image',
+        title: visual.title || '',
+        labels: Array.isArray(visual.labels) ? visual.labels : [],
       }
-      if (currentVisual.type === 'svg') sharedVisual.svg = currentVisual.svg
-      if (currentVisual.type === 'image') {
-        sharedVisual.url = currentVisual.url
-        sharedVisual.source = currentVisual.source || ''
+      if (visual.type === 'svg') shared.svg = visual.svg
+      if (visual.type === 'image') {
+        shared.url = visual.url
+        shared.source = visual.source || ''
       }
-      if (currentVisual.type === '3d') {
-        sharedVisual.model = currentVisual.model || 'cube'
+      if (visual.type === '3d') {
+        shared.model = visual.model || 'cube'
       }
+      return shared
     }
+
+    const sharedVisual = serializeVisual(currentVisual)
+    const sharedOverlayVisual = serializeVisual(overlayVisual)
+    const cameraFocus = viewMode === 'camera' || viewMode === 'fullscreen'
 
     return {
       version: 1,
@@ -204,22 +211,40 @@ export default function LiveSession() {
       displayMode,
       viewMode,
       visual: sharedVisual,
+      whiteboard:
+        boardSnapshot && boardSnapshot.length <= 180_000
+          ? { json: boardSnapshot }
+          : null,
       overlay:
-        displayMode === 'CAMERA_OVERLAY'
+        displayMode === 'CAMERA_OVERLAY' || cameraFocus
           ? {
               frame: overlayFrame,
               hidden: Boolean(overlayFrame?.hidden),
+              visible: Boolean(overlayVisual),
+              visual: sharedOverlayVisual,
             }
           : null,
       model: currentVisual?.type === '3d' ? modelState : null,
       updatedAt: Date.now(),
     }
-  }, [currentVisual, displayMode, modelState, overlayFrame, title, viewMode])
+  }, [
+    boardSnapshot,
+    currentVisual,
+    displayMode,
+    modelState,
+    overlayFrame,
+    overlayVisual,
+    title,
+    viewMode,
+  ])
 
   const {
     status: shareStatus,
     viewerCount,
     endShareConnection,
+    cameraStatus: shareCameraStatus,
+    cameraError: shareCameraError,
+    retryCamera: retryShareCamera,
   } = useTeacherShare({
     token: share?.token,
     teacherKey: share?.teacherKey,
@@ -235,6 +260,17 @@ export default function LiveSession() {
 
   const handleOverlayFrameChange = useCallback((nextFrame) => {
     setOverlayFrame(nextFrame)
+  }, [])
+
+  const handleBoardChange = useCallback((json) => {
+    if (!json) return
+    if (boardChangeTimerRef.current) {
+      window.clearTimeout(boardChangeTimerRef.current)
+    }
+    boardChangeTimerRef.current = window.setTimeout(() => {
+      boardChangeTimerRef.current = null
+      setBoardSnapshot(json.length <= 180_000 ? json : null)
+    }, 220)
   }, [])
 
   const handleModelStateChange = useCallback((nextState) => {
@@ -926,6 +962,7 @@ export default function LiveSession() {
     if (share) return
 
     setShareBusy(true)
+    setBoardSnapshot(boardRef.current?.getJSON() || null)
     try {
       const [created, network] = await Promise.all([
         createShareSession(),
@@ -1001,6 +1038,9 @@ export default function LiveSession() {
     () => () => {
       stopSpeech()
       if (statusTimerRef.current) window.clearTimeout(statusTimerRef.current)
+      if (boardChangeTimerRef.current) {
+        window.clearTimeout(boardChangeTimerRef.current)
+      }
     },
     [],
   )
@@ -1160,6 +1200,7 @@ export default function LiveSession() {
           <Whiteboard
             ref={boardRef}
             onReady={handleBoardReady}
+            onChange={handleBoardChange}
             filename={title || 'orasketch-whiteboard'}
           />
         </section>
@@ -1214,6 +1255,9 @@ export default function LiveSession() {
           share={share}
           status={shareStatus}
           viewerCount={viewerCount}
+          cameraStatus={shareCameraStatus}
+          cameraError={shareCameraError}
+          onRetryCamera={retryShareCamera}
           busy={shareBusy}
           error={shareError}
         />

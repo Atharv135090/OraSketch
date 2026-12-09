@@ -9,7 +9,7 @@ from typing import Any
 
 from fastapi import APIRouter, WebSocket, WebSocketDisconnect
 
-from ..services.live_share import MAX_STATE_BYTES, hub
+from ..services.live_share import MAX_SIGNAL_BYTES, MAX_STATE_BYTES, hub
 
 router = APIRouter()
 
@@ -80,6 +80,15 @@ async def live_session_websocket(
                 message_type = message.get("type")
                 if message_type == "state":
                     await hub.publish_state(session, websocket, message.get("state"))
+                elif message_type == "signal":
+                    await hub.signal_to_viewer(
+                        session,
+                        websocket,
+                        str(message.get("to") or ""),
+                        message.get("signal"),
+                    )
+                elif message_type == "camera":
+                    await hub.set_camera_status(session, websocket, message.get("status"))
                 elif message_type == "end":
                     await hub.end_session(session, websocket)
                     return
@@ -94,8 +103,19 @@ async def live_session_websocket(
     await hub.connect_viewer(session, websocket)
     try:
         while True:
-            # The viewer is read-only; messages are only used as heartbeats.
-            await websocket.receive_text()
+            raw = await websocket.receive_text()
+            if len(raw.encode("utf-8")) > MAX_SIGNAL_BYTES + 4096:
+                await websocket.send_json({"type": "error", "code": "too_large"})
+                continue
+            if not raw.lstrip().startswith("{"):
+                # Plain-text heartbeat from the viewer.
+                continue
+            try:
+                message = json.loads(raw)
+            except json.JSONDecodeError:
+                continue
+            if isinstance(message, dict) and message.get("type") == "signal":
+                await hub.signal_to_teacher(session, websocket, message.get("signal"))
     except WebSocketDisconnect:
         pass
     except Exception:

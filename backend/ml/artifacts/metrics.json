@@ -1,7 +1,7 @@
 {
   "status": "trained",
   "model_name": "Logistic Regression",
-  "trained_at": "2026-12-09T07:34:51.863583+00:00",
+  "trained_at": "2026-12-09T12:17:25.374624+00:00",
   "dataset_size": 304,
   "train_size": 243,
   "test_size": 61,

@@ -16,6 +16,7 @@ from fastapi import WebSocket
 
 SESSION_TTL_SECONDS = 12 * 60 * 60
 MAX_STATE_BYTES = 250_000
+MAX_SIGNAL_BYTES = 64_000
 
 
 @dataclass
@@ -26,7 +27,10 @@ class LiveShareSession:
     updated_at: float
     state: Dict[str, Any] = field(default_factory=dict)
     teacher: Optional[WebSocket] = None
-    viewers: Dict[int, WebSocket] = field(default_factory=dict)
+    viewers: Dict[str, WebSocket] = field(default_factory=dict)
+    viewer_ids: Dict[int, str] = field(default_factory=dict)
+    viewer_seq: int = 0
+    camera_status: str = "off"
     ended: bool = False
 
 
@@ -117,16 +121,26 @@ class LiveShareHub:
         websocket: WebSocket,
     ) -> bool:
         await websocket.accept()
-        session.viewers[id(websocket)] = websocket
+        session.viewer_seq += 1
+        viewer_id = f"v{session.viewer_seq}"
+        session.viewers[viewer_id] = websocket
+        session.viewer_ids[id(websocket)] = viewer_id
         await self._safe_send(
             websocket,
             {
                 "type": "snapshot",
+                "viewer_id": viewer_id,
                 "state": session.state or {},
                 "viewers": self.viewer_count(session),
                 "teacher_connected": session.teacher is not None,
+                "camera": session.camera_status,
             },
         )
+        if session.teacher:
+            await self._safe_send(
+                session.teacher,
+                {"type": "viewer_joined", "viewer_id": viewer_id},
+            )
         await self._broadcast_viewer_count(session)
         return True
 
@@ -152,8 +166,81 @@ class LiveShareHub:
         session: LiveShareSession,
         websocket: WebSocket,
     ) -> None:
-        session.viewers.pop(id(websocket), None)
+        viewer_id = session.viewer_ids.pop(id(websocket), None)
+        if viewer_id:
+            session.viewers.pop(viewer_id, None)
+            if session.teacher:
+                await self._safe_send(
+                    session.teacher,
+                    {"type": "viewer_left", "viewer_id": viewer_id},
+                )
+        else:
+            session.viewers.pop(id(websocket), None)
         await self._broadcast_viewer_count(session)
+
+    async def signal_to_teacher(
+        self,
+        session: LiveShareSession,
+        websocket: WebSocket,
+        signal: Any,
+    ) -> bool:
+        """Relay a WebRTC SDP/ICE payload from a viewer to the teacher."""
+        viewer_id = session.viewer_ids.get(id(websocket))
+        if not viewer_id or not isinstance(signal, dict):
+            return False
+        try:
+            encoded = json.dumps(signal)
+        except (TypeError, ValueError):
+            return False
+        if len(encoded.encode("utf-8")) > MAX_SIGNAL_BYTES:
+            return False
+        if not session.teacher:
+            return False
+        return await self._safe_send(
+            session.teacher,
+            {"type": "signal", "from": viewer_id, "signal": signal},
+        )
+
+    async def signal_to_viewer(
+        self,
+        session: LiveShareSession,
+        websocket: WebSocket,
+        viewer_id: str,
+        signal: Any,
+    ) -> bool:
+        """Relay a WebRTC SDP/ICE payload from the teacher to one viewer."""
+        if session.teacher is not websocket or not isinstance(signal, dict):
+            return False
+        target = session.viewers.get(viewer_id)
+        if target is None:
+            return False
+        try:
+            encoded = json.dumps(signal)
+        except (TypeError, ValueError):
+            return False
+        if len(encoded.encode("utf-8")) > MAX_SIGNAL_BYTES:
+            return False
+        sent = await self._safe_send(
+            target,
+            {"type": "signal", "from": "teacher", "signal": signal},
+        )
+        if not sent:
+            session.viewers.pop(viewer_id, None)
+            await self.disconnect_viewer(session, target)
+        return sent
+
+    async def set_camera_status(
+        self,
+        session: LiveShareSession,
+        websocket: WebSocket,
+        status: Any,
+    ) -> bool:
+        allowed = {"off", "requesting", "live", "denied", "unavailable", "error"}
+        if session.teacher is not websocket or status not in allowed:
+            return False
+        session.camera_status = status
+        await self._broadcast(session, {"type": "camera", "status": status})
+        return True
 
     async def disconnect_teacher(
         self,
@@ -198,6 +285,7 @@ class LiveShareHub:
             except Exception:
                 pass
         session.viewers.clear()
+        session.viewer_ids.clear()
         if session.teacher:
             await self._safe_send(session.teacher, {"type": "ended"})
             try:
@@ -215,6 +303,7 @@ class LiveShareHub:
         for viewer_id, viewer in list(session.viewers.items()):
             if not await self._safe_send(viewer, payload):
                 session.viewers.pop(viewer_id, None)
+                session.viewer_ids.pop(id(viewer), None)
         await self._broadcast_viewer_count(session)
 
 

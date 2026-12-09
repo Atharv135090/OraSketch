@@ -110,6 +110,16 @@ try {
   const snapshot = await viewer.next('snapshot')
   check(snapshot.type === 'snapshot', 'viewer receives initial snapshot')
   check(snapshot.teacher_connected === true, 'viewer sees teacher presence in snapshot')
+  check(Boolean(snapshot.viewer_id), 'viewer receives a stable viewer id')
+  const joined = await teacher.next(
+    (payload) =>
+      payload.type === 'viewer_joined' && payload.viewer_id === snapshot.viewer_id,
+    3000,
+  )
+  check(
+    joined.type === 'viewer_joined' && joined.viewer_id === snapshot.viewer_id,
+    'teacher is told which viewer joined',
+  )
   const viewersEvent = await teacher.next(
     (payload) => payload.type === 'viewers' && payload.count >= 1,
     3000,
@@ -133,6 +143,44 @@ try {
     'teacher state broadcasts to viewer',
   )
 
+  // WebRTC signaling is relayed in both directions without touching state.
+  viewer.send({
+    type: 'signal',
+    signal: { type: 'offer', sdp: 'viewer-offer' },
+  })
+  const forwardedOffer = await teacher.next(
+    (payload) =>
+      payload.type === 'signal' &&
+      payload.from === snapshot.viewer_id &&
+      payload.signal?.type === 'offer',
+    3000,
+  )
+  check(
+    forwardedOffer.type === 'signal' && forwardedOffer.signal?.sdp === 'viewer-offer',
+    'viewer WebRTC offer is relayed to teacher',
+  )
+
+  teacher.send({
+    type: 'signal',
+    to: snapshot.viewer_id,
+    signal: { type: 'answer', sdp: 'teacher-answer' },
+  })
+  const forwardedAnswer = await viewer.next(
+    (payload) => payload.type === 'signal' && payload.signal?.type === 'answer',
+    3000,
+  )
+  check(
+    forwardedAnswer.type === 'signal' && forwardedAnswer.signal?.sdp === 'teacher-answer',
+    'teacher WebRTC answer is relayed to the targeted viewer',
+  )
+
+  teacher.send({ type: 'camera', status: 'live' })
+  const cameraEvent = await viewer.next('camera', 3000)
+  check(
+    cameraEvent.type === 'camera' && cameraEvent.status === 'live',
+    'teacher camera status broadcasts to viewers',
+  )
+
   // New viewer receives the latest snapshot immediately.
   const viewer2 = await connect(`${WS_BASE}/ws/live/${token}`)
   const snapshot2 = await viewer2.next('snapshot')
@@ -140,6 +188,7 @@ try {
     snapshot2.type === 'snapshot' && snapshot2.state?.topic === 'Smoke Test Lesson',
     'late viewer receives latest state snapshot',
   )
+  check(snapshot2.camera === 'live', 'late viewer receives current camera status')
 
   // Viewer messages are only heartbeats; they must not be relayed as state.
   viewer.send({ type: 'state', state: { topic: 'hacked' } })

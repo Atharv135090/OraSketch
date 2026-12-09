@@ -2,12 +2,15 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import QRCode from 'qrcode'
 import {
   AlertCircle,
+  Camera,
+  CameraOff,
   Check,
   Copy,
   Loader2,
   QrCode,
   ShieldCheck,
   Smartphone,
+  Video,
   Wifi,
   X,
 } from 'lucide-react'
@@ -23,6 +26,16 @@ const STATUS_LABELS = {
   forbidden: 'Invalid teacher key',
   ended: 'Sharing ended',
   error: 'Connection error',
+}
+
+const CAMERA_LABELS = {
+  idle: 'Camera off',
+  off: 'Camera off',
+  requesting: 'Requesting camera…',
+  live: 'Camera live',
+  denied: 'Camera permission blocked',
+  unavailable: 'Camera unavailable',
+  error: 'Camera error',
 }
 
 async function copyToClipboard(text) {
@@ -49,6 +62,9 @@ export default function ShareSessionModal({
   share,
   status = 'idle',
   viewerCount = 0,
+  cameraStatus = 'idle',
+  cameraError = '',
+  onRetryCamera,
   busy = false,
   error = '',
 }) {
@@ -120,6 +136,12 @@ export default function ShareSessionModal({
   const localOnly = Boolean(share?.url) && isLocalShareUrl(share.url)
   const statusLabel = STATUS_LABELS[status] || STATUS_LABELS.idle
   const live = status === 'connected'
+  const cameraLive = cameraStatus === 'live'
+  const cameraProblem =
+    cameraStatus === 'denied' ||
+    cameraStatus === 'unavailable' ||
+    cameraStatus === 'error'
+  const cameraLabel = CAMERA_LABELS[cameraStatus] || CAMERA_LABELS.idle
 
   return (
     <div
@@ -162,8 +184,10 @@ export default function ShareSessionModal({
                 <strong>Open the lesson on your phone</strong>
                 <p>
                   Generate a private, read-only link and scan it with a phone on
-                  the same Wi-Fi network. Students see the current visual, topic,
-                  and interactive 3D models — never your controls or camera.
+                  the same Wi-Fi network. Students see your live camera, topic,
+                  diagrams, and interactive 3D models — never your controls.
+                  Camera access is requested only on this device and nothing is
+                  recorded.
                 </p>
               </div>
             </div>
@@ -233,6 +257,43 @@ export default function ShareSessionModal({
                   )}
                 </div>
 
+                <div
+                  className={`os-share-camera ${cameraLive ? 'is-live' : ''} ${
+                    cameraProblem ? 'is-error' : ''
+                  }`}
+                >
+                  <span className="os-share-camera-icon">
+                    {cameraLive ? <Video size={15} /> : <CameraOff size={15} />}
+                  </span>
+                  <span>
+                    <strong>{cameraLabel}</strong>
+                    {cameraStatus === 'requesting' && (
+                      <small>Allow camera access in the browser prompt.</small>
+                    )}
+                    {cameraLive && (
+                      <small>
+                        Streaming directly to students over your local network.
+                        Video is never recorded or stored.
+                      </small>
+                    )}
+                    {cameraProblem && (
+                      <small>
+                        {cameraError ||
+                          'Students can still follow the whiteboard and diagrams.'}
+                      </small>
+                    )}
+                  </span>
+                  {cameraProblem && onRetryCamera && (
+                    <button
+                      type="button"
+                      className="os-btn os-btn-ghost os-btn-sm"
+                      onClick={onRetryCamera}
+                    >
+                      <Camera size={13} /> Retry
+                    </button>
+                  )}
+                </div>
+
                 <p className="os-share-copy">
                   Scan the code to open the student view. The page updates in real
                   time as you change the topic, diagram, overlay, or 3D model.
@@ -283,8 +344,12 @@ export default function ShareSessionModal({
                     watching.
                   </li>
                   <li>
+                    <ShieldCheck size={14} /> Camera video goes directly to
+                    students and is never recorded or stored.
+                  </li>
+                  <li>
                     <ShieldCheck size={14} /> Student view is read-only; only this
-                    device can change the lesson.
+                    device controls the lesson.
                   </li>
                 </ul>
               </div>

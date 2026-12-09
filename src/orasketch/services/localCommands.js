@@ -27,15 +27,28 @@ export function resolveLocalCommand(text, context = {}) {
   )
   const modelMention = anyModelMention(value)
   const model = detect3DModel(value)
+
+  // A generic "reset the visual/overlay/frame" must reset the overlay frame,
+  // not the camera inside a 3D model.
+  if (
+    has3DVisual &&
+    /\breset\b/.test(value) &&
+    /\b(visual|overlay|frame|position|size|placement|layout)\b/.test(value) &&
+    !/\bmodel\b/.test(value)
+  ) {
+    return { kind: 'reset' }
+  }
+
   const modelAction =
     (/\b(rotate|spin|turn|zoom|reset|auto.?rotate|stop rotating|closer)\b/.test(
       value,
     ) &&
       (Boolean(modelMention) ||
         /\bmodel\b/.test(value) ||
+        explicit3D ||
         (has3DVisual && /\b(it|this|that|visual)\b/.test(value)))) ||
     (has3DVisual &&
-      /\b(zoom in|zoom into|zoom out|rotate|spin|turn|reset|auto.?rotate)\b/.test(
+      /\b(zoom in|zoom into|zoom out|rotate|spin|turn|reset|auto.?rotate|stop rotating)\b/.test(
         value,
       ))
 

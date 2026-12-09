@@ -1,12 +1,16 @@
-import { useMemo } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { useParams } from 'react-router-dom'
+import * as fabric from 'fabric'
 import {
   AlertTriangle,
+  Camera,
+  CameraOff,
   Loader2,
   MonitorPlay,
   RefreshCw,
   ShieldCheck,
   Sparkles,
+  Video,
   Wifi,
   WifiOff,
 } from 'lucide-react'
@@ -28,20 +32,231 @@ function statusLabel(status, teacherConnected) {
   return teacherConnected ? 'Live' : 'Waiting for teacher'
 }
 
+function cameraLabel(cameraStatus, mediaState, hasStream) {
+  if (hasStream) return 'Live camera'
+  if (cameraStatus === 'denied') return 'Camera permission denied'
+  if (cameraStatus === 'unavailable') return 'Camera unavailable'
+  if (cameraStatus === 'error') return 'Camera error'
+  if (cameraStatus === 'off' || cameraStatus === 'idle') return 'Camera off'
+  if (mediaState === 'reconnecting') return 'Reconnecting camera…'
+  return 'Connecting camera…'
+}
+
+function VisualContent({ visual, className = '' }) {
+  if (!visual) return null
+  if (visual.type === 'svg') {
+    return (
+      <div
+        className={`os-viewer-visual ${className}`}
+        dangerouslySetInnerHTML={{ __html: visual.svg }}
+      />
+    )
+  }
+  if (visual.type === 'image') {
+    return (
+      <div className={`os-viewer-visual is-image ${className}`}>
+        <img
+          src={imageProxyUrl(visual.url)}
+          alt={visual.title || 'Shared teaching visual'}
+          draggable={false}
+        />
+      </div>
+    )
+  }
+  return null
+}
+
+/**
+ * Read-only render of the teacher's fabric whiteboard snapshot. Kept as a
+ * static canvas so students cannot edit it, while line work stays sharp at
+ * every screen size.
+ */
+function WhiteboardSnapshot({ json }) {
+  const canvasRef = useRef(null)
+  const [failed, setFailed] = useState(false)
+
+  useEffect(() => {
+    const element = canvasRef.current
+    if (!element || !json) return undefined
+    let disposed = false
+    let canvas = null
+
+    const load = async () => {
+      try {
+        const parsed = JSON.parse(json)
+        const width = clamp(Number(parsed.width) || 1280, 320, 4096)
+        const height = clamp(Number(parsed.height) || 720, 240, 4096)
+        canvas = new fabric.StaticCanvas(element, {
+          width,
+          height,
+          backgroundColor: '#f8fafc',
+          selection: false,
+          renderOnAddRemove: false,
+        })
+        await canvas.loadFromJSON(parsed)
+        if (disposed) return
+        canvas.backgroundColor = '#f8fafc'
+        canvas.selection = false
+        canvas.forEachObject((object) => {
+          object.selectable = false
+          object.evented = false
+        })
+
+        // Crop the teacher's empty canvas margins so diagrams fill the
+        // student screen instead of shrinking inside a mostly blank board.
+        let bounds = null
+        canvas.getObjects().forEach((object) => {
+          try {
+            const rect = object.getBoundingRect()
+            if (!rect || rect.width <= 0 || rect.height <= 0) return
+            bounds = bounds
+              ? {
+                  left: Math.min(bounds.left, rect.left),
+                  top: Math.min(bounds.top, rect.top),
+                  right: Math.max(bounds.right, rect.left + rect.width),
+                  bottom: Math.max(bounds.bottom, rect.top + rect.height),
+                }
+              : {
+                  left: rect.left,
+                  top: rect.top,
+                  right: rect.left + rect.width,
+                  bottom: rect.top + rect.height,
+                }
+          } catch {
+            // Skip objects that cannot report bounds.
+          }
+        })
+
+        if (bounds) {
+          const padding = 26
+          const width = clamp(bounds.right - bounds.left + padding * 2, 180, 4096)
+          const height = clamp(bounds.bottom - bounds.top + padding * 2, 140, 4096)
+          canvas.setDimensions({
+            width: Math.round(width),
+            height: Math.round(height),
+          })
+          canvas.setViewportTransform([
+            1,
+            0,
+            0,
+            1,
+            Math.round(padding - bounds.left),
+            Math.round(padding - bounds.top),
+          ])
+        }
+
+        canvas.renderAll()
+        setFailed(false)
+      } catch {
+        if (!disposed) setFailed(true)
+      }
+    }
+
+    load()
+
+    return () => {
+      disposed = true
+      try {
+        canvas?.dispose()
+      } catch {
+        // Already disposed.
+      }
+    }
+  }, [json])
+
+  if (failed) return null
+  return (
+    <div className="os-viewer-board-snapshot">
+      <canvas ref={canvasRef} aria-label="Teacher whiteboard" />
+    </div>
+  )
+}
+
+function CameraFeed({
+  videoRef,
+  remoteStream,
+  cameraStatus,
+  mediaState,
+  className = '',
+  showBadge = true,
+}) {
+  const hasStream = Boolean(remoteStream)
+  const off =
+    cameraStatus === 'denied' ||
+    cameraStatus === 'unavailable' ||
+    cameraStatus === 'error'
+
+  return (
+    <div className={`os-viewer-camera-feed ${className}`}>
+      {hasStream ? (
+        <video
+          ref={videoRef}
+          className="os-viewer-camera-video"
+          autoPlay
+          muted
+          playsInline
+        />
+      ) : (
+        <div className="os-viewer-camera-placeholder">
+          {off ? <CameraOff size={30} /> : <Camera size={30} />}
+          {!off && <Loader2 size={18} className="spin" />}
+          <strong>{cameraLabel(cameraStatus, mediaState, hasStream)}</strong>
+          <span>
+            {off
+              ? 'The teacher can still share the whiteboard and diagrams.'
+              : 'The teacher’s camera will appear here automatically.'}
+          </span>
+        </div>
+      )}
+      {showBadge && (
+        <span className={`os-viewer-camera-badge ${hasStream ? 'is-live' : ''}`}>
+          {hasStream ? <Video size={12} /> : <CameraOff size={12} />}
+          {cameraLabel(cameraStatus, mediaState, hasStream)}
+        </span>
+      )}
+    </div>
+  )
+}
+
 export default function SharedSessionViewer() {
   const { token } = useParams()
-  const { state, status, teacherConnected, reconnect } = useSharedSession(token)
+  const {
+    state,
+    status,
+    teacherConnected,
+    cameraStatus,
+    remoteStream,
+    mediaState,
+    reconnect,
+  } = useSharedSession(token)
+  const videoRef = useRef(null)
 
   const topic = state?.topic || 'Live teaching session'
   const visual = state?.visual || null
-  const overlayFrame =
-    state?.displayMode === 'CAMERA_OVERLAY' ? state?.overlay?.frame : null
-  const hidden =
-    state?.displayMode === 'CAMERA_OVERLAY' && Boolean(state?.overlay?.hidden)
+  const overlay = state?.overlay || null
+  const overlayVisual = overlay?.visual || (overlay ? visual : null)
+  const overlayVisible =
+    Boolean(overlay) &&
+    !overlay.hidden &&
+    Boolean(overlayVisual) &&
+    overlay.visible !== false
+  const boardJSON = state?.whiteboard?.json || ''
   const is3D = visual?.type === '3d'
+  const teacherView = state?.viewMode || 'camera'
+  const displayMode = state?.displayMode || 'WHITEBOARD'
 
+  const layout =
+    displayMode === 'CAMERA_OVERLAY' ||
+    teacherView === 'camera' ||
+    teacherView === 'fullscreen'
+      ? 'camera'
+      : teacherView === 'split'
+        ? 'split'
+        : 'whiteboard'
+
+  const overlayFrame = overlay?.frame
   const frameStyle = useMemo(() => {
-    if (!visual || is3D || !overlayFrame) return undefined
+    if (!overlayFrame) return undefined
     return {
       left: `${clamp(overlayFrame.x, 0, 0.98) * 100}%`,
       top: `${clamp(overlayFrame.y, 0, 0.98) * 100}%`,
@@ -49,14 +264,29 @@ export default function SharedSessionViewer() {
       height: `${clamp(overlayFrame.height, 0.12, 1) * 100}%`,
       transform: `rotate(${overlayFrame.rotation || 0}deg)`,
     }
-  }, [is3D, overlayFrame, visual])
+  }, [overlayFrame])
+
+  useEffect(() => {
+    const element = videoRef.current
+    if (!element) return
+    if (element.srcObject !== remoteStream) {
+      element.srcObject = remoteStream || null
+      if (remoteStream) element.play().catch(() => {})
+    }
+  }, [layout, remoteStream])
 
   const label = statusLabel(status, teacherConnected)
   const connected = status === 'connected'
   const waiting = connected && !teacherConnected
+  const endedOrInvalid = status === 'invalid' || status === 'error' || status === 'ended'
+  const boardContent = boardJSON ? (
+    <WhiteboardSnapshot json={boardJSON} />
+  ) : visual ? (
+    <VisualContent visual={visual} className="is-board" />
+  ) : null
 
   return (
-    <div className="os-viewer-page">
+    <div className={`os-viewer-page is-${layout}`}>
       <header className="os-viewer-header">
         <div className="os-viewer-brand">
           <span className="os-viewer-brand-mark">
@@ -116,105 +346,165 @@ export default function SharedSessionViewer() {
         )}
 
         <section className="os-viewer-stage-wrap" aria-live="polite">
-          <div className="os-viewer-stage">
-            {status === 'invalid' || status === 'error' ? (
-              <div className="os-viewer-empty is-error">
-                <AlertTriangle size={30} />
+          {endedOrInvalid ? (
+            <div className="os-viewer-stage os-viewer-stage-message">
+              <div className={`os-viewer-empty ${status === 'invalid' ? 'is-error' : ''}`}>
+                {status === 'ended' ? (
+                  <MonitorPlay size={30} />
+                ) : (
+                  <AlertTriangle size={30} />
+                )}
                 <strong>
                   {status === 'invalid'
                     ? 'This session link is invalid or has expired'
-                    : 'The student view could not connect'}
+                    : status === 'ended'
+                      ? 'This live session has ended'
+                      : 'The student view could not connect'}
                 </strong>
                 <p>
                   {status === 'invalid'
                     ? 'Ask your teacher to share a fresh QR code.'
-                    : 'Check that the phone and computer are on the same Wi-Fi network, then try again.'}
+                    : status === 'ended'
+                      ? 'Ask your teacher for a new QR code to join another lesson.'
+                      : 'Check that the phone and computer are on the same Wi-Fi network, then try again.'}
                 </p>
-                <button type="button" className="os-btn os-btn-primary" onClick={reconnect}>
-                  <RefreshCw size={15} /> Try again
-                </button>
-              </div>
-            ) : status === 'ended' ? (
-              <div className="os-viewer-empty">
-                <MonitorPlay size={30} />
-                <strong>This live session has ended</strong>
-                <p>Ask your teacher for a new QR code to join another lesson.</p>
-              </div>
-            ) : hidden ? (
-              <div className="os-viewer-empty">
-                <MonitorPlay size={30} />
-                <strong>The visual is hidden</strong>
-                <p>Your teacher will show it again when ready.</p>
-              </div>
-            ) : visual?.type === '3d' ? (
-              <div className="os-viewer-3d">
-                <ThreeDVisual
-                  key={visual.id || visual.model || 'model'}
-                  model={visual.model || 'cube'}
-                  initialAutoRotate={Boolean(state?.model?.autoRotate)}
-                  lightIntensity={state?.model?.lightIntensity}
-                  viewRotation={state?.model?.rotation}
-                />
-              </div>
-            ) : visual?.type === 'svg' ? (
-              <div
-                className={`os-viewer-visual ${overlayFrame ? 'is-framed' : 'is-board'}`}
-                style={frameStyle}
-                dangerouslySetInnerHTML={{ __html: visual.svg }}
-              />
-            ) : visual?.type === 'image' ? (
-              <div
-                className={`os-viewer-visual is-image ${
-                  overlayFrame ? 'is-framed' : 'is-board'
-                }`}
-                style={frameStyle}
-              >
-                <img
-                  src={imageProxyUrl(visual.url)}
-                  alt={visual.title || 'Shared teaching visual'}
-                  draggable={false}
-                />
-              </div>
-            ) : (
-              <div className="os-viewer-empty">
-                {status === 'connecting' ? (
-                  <Loader2 size={28} className="spin" />
-                ) : (
-                  <MonitorPlay size={30} />
+                {status !== 'ended' && (
+                  <button
+                    type="button"
+                    className="os-btn os-btn-primary"
+                    onClick={reconnect}
+                  >
+                    <RefreshCw size={15} /> Try again
+                  </button>
                 )}
-                <strong>
-                  {status === 'connecting'
-                    ? 'Connecting to the lesson…'
-                    : 'Waiting for a visual'}
-                </strong>
-                <p>
-                  {status === 'connecting'
-                    ? 'This usually takes a moment.'
-                    : 'Keep this page open — visuals appear here automatically.'}
-                </p>
               </div>
-            )}
-          </div>
+            </div>
+          ) : layout === 'camera' ? (
+            <div className="os-viewer-stage os-viewer-stage-camera">
+              <CameraFeed
+                videoRef={videoRef}
+                remoteStream={remoteStream}
+                cameraStatus={cameraStatus}
+                mediaState={mediaState}
+              />
 
-          <div className="os-viewer-caption">
-            <span>
-              <span className={`os-status-dot ${connected ? 'live' : ''}`} />
-              {visual?.type === '3d'
-                ? 'Drag to rotate · Pinch or scroll to zoom'
-                : 'Updates automatically as the teacher presents'}
-            </span>
-            <span className="os-viewer-caption-meta">
-              {state?.displayMode === 'CAMERA_OVERLAY'
-                ? 'Camera overlay'
-                : 'Whiteboard'}
-            </span>
-          </div>
+              {overlayVisible && is3D && overlayVisual?.type === '3d' && (
+                <div className="os-viewer-3d os-viewer-camera-3d">
+                  <ThreeDVisual
+                    key={overlayVisual.id || overlayVisual.model || 'overlay-model'}
+                    model={overlayVisual.model || 'cube'}
+                    initialAutoRotate={Boolean(state?.model?.autoRotate)}
+                    lightIntensity={state?.model?.lightIntensity}
+                    viewRotation={state?.model?.rotation}
+                  />
+                </div>
+              )}
+
+              {overlayVisible && overlayVisual?.type === 'svg' && (
+                <div
+                  className={`os-viewer-camera-overlay ${frameStyle ? 'is-framed' : ''}`}
+                  style={frameStyle}
+                  dangerouslySetInnerHTML={{ __html: overlayVisual.svg }}
+                />
+              )}
+
+              {overlayVisible && overlayVisual?.type === 'image' && (
+                <div
+                  className={`os-viewer-camera-overlay is-image ${
+                    frameStyle ? 'is-framed' : ''
+                  }`}
+                  style={frameStyle}
+                >
+                  <img
+                    src={imageProxyUrl(overlayVisual.url)}
+                    alt={overlayVisual.title || 'Shared overlay'}
+                    draggable={false}
+                  />
+                </div>
+              )}
+
+              {overlay?.hidden && (
+                <span className="os-viewer-overlay-note">
+                  <MonitorPlay size={13} /> Overlay hidden by teacher
+                </span>
+              )}
+            </div>
+          ) : layout === 'split' ? (
+            <div className="os-viewer-split">
+              <div className="os-viewer-stage os-viewer-stage-camera">
+                <CameraFeed
+                  videoRef={videoRef}
+                  remoteStream={remoteStream}
+                  cameraStatus={cameraStatus}
+                  mediaState={mediaState}
+                />
+              </div>
+              <div className="os-viewer-stage os-viewer-stage-board">
+                {boardContent || (
+                  <div className="os-viewer-empty">
+                    <MonitorPlay size={26} />
+                    <strong>Whiteboard is empty</strong>
+                    <p>Drawing and diagrams appear here as the teacher works.</p>
+                  </div>
+                )}
+              </div>
+            </div>
+          ) : (
+            <div className="os-viewer-stage os-viewer-stage-whiteboard">
+              {boardContent || (
+                <div className="os-viewer-empty">
+                  {status === 'connecting' ? (
+                    <Loader2 size={28} className="spin" />
+                  ) : (
+                    <MonitorPlay size={30} />
+                  )}
+                  <strong>
+                    {status === 'connecting'
+                      ? 'Connecting to the lesson…'
+                      : 'Waiting for the whiteboard'}
+                  </strong>
+                  <p>
+                    {status === 'connecting'
+                      ? 'This usually takes a moment.'
+                      : 'Drawings and diagrams appear here automatically.'}
+                  </p>
+                </div>
+              )}
+              <div className="os-viewer-pip">
+                <CameraFeed
+                  videoRef={videoRef}
+                  remoteStream={remoteStream}
+                  cameraStatus={cameraStatus}
+                  mediaState={mediaState}
+                  showBadge={false}
+                />
+              </div>
+            </div>
+          )}
         </section>
+
+        <div className="os-viewer-caption">
+          <span>
+            <span className={`os-status-dot ${connected ? 'live' : ''}`} />
+            {layout === 'camera' && is3D
+              ? 'Drag the model to explore · Pinch or scroll to zoom'
+              : layout === 'camera'
+                ? 'Live teacher camera with shared diagrams'
+                : 'Whiteboard updates automatically as the teacher presents'}
+          </span>
+          <span className="os-viewer-caption-meta">
+            {layout === 'camera'
+              ? 'Camera'
+              : layout === 'split'
+                ? 'Split view'
+                : 'Whiteboard'}
+          </span>
+        </div>
       </main>
 
       <footer className="os-viewer-footer">
         <span>Student view · No teacher controls</span>
-        <span>OraSketch live session</span>
+        <span>Camera video is never recorded</span>
       </footer>
     </div>
   )

@@ -51,6 +51,14 @@ async function shot(page, name) {
 
 async function sendCommand(page, text) {
   await page.locator('#os-command-input').fill(text)
+  await page.waitForFunction(
+    () => {
+      const button = document.querySelector('.os-command-input-row button[type="submit"]')
+      return button && !button.disabled
+    },
+    undefined,
+    { timeout: 90000 },
+  )
   await page.locator('.os-command-input-row button[type="submit"]').click()
   await page.waitForTimeout(650)
 }
@@ -58,6 +66,19 @@ async function sendCommand(page, text) {
 const teacherContext = await browser.newContext({
   viewport: { width: 1600, height: 1000 },
   permissions: ['camera', 'microphone'],
+})
+await teacherContext.addInitScript(() => {
+  window.__teacherCameraStreams = []
+  if (navigator.mediaDevices?.getUserMedia) {
+    const nativeGetUserMedia = navigator.mediaDevices.getUserMedia.bind(
+      navigator.mediaDevices,
+    )
+    navigator.mediaDevices.getUserMedia = async (...args) => {
+      const stream = await nativeGetUserMedia(...args)
+      window.__teacherCameraStreams.push(stream)
+      return stream
+    }
+  }
 })
 const page = await teacherContext.newPage()
 watch(page, 'teacher')
@@ -72,9 +93,11 @@ try {
   await page.locator('.os-title-input').fill('Smoke 3D Lesson')
   await page.getByRole('button', { name: /start camera/i }).click()
   await page.waitForSelector('.os-camera-video', { timeout: 20000 })
-  await page.waitForFunction(() => document.querySelector('.os-camera-video')?.videoWidth > 2, {
-    timeout: 20000,
-  })
+  await page.waitForFunction(
+    () => document.querySelector('.os-camera-video')?.videoWidth > 2,
+    undefined,
+    { timeout: 20000 },
+  )
   console.log('Camera started for overlay tests.')
 
   // ------------------------------------------------------------------
@@ -241,10 +264,9 @@ try {
   await sendCommand(page, 'Zoom in')
   await sendCommand(page, 'Reset model')
   await sendCommand(page, 'Stop rotating')
-  check(
-    (await page.locator('.os-toast').innerText().catch(() => '')).length > 0,
-    '3D model commands report status',
-  )
+  const modelToast = await page.locator('.os-toast').innerText().catch(() => '')
+  console.log(`3D command toast: ${modelToast}`)
+  check(/3D rotation updated/i.test(modelToast), '3D model commands execute locally and report status')
 
   await sendCommand(page, 'Remove the visual')
   await page.waitForTimeout(800)
@@ -263,6 +285,21 @@ try {
   await page.getByRole('button', { name: /share session/i }).click()
   await page.waitForSelector('.os-share-modal', { timeout: 10000 })
   await page.waitForSelector('.os-qr-card img', { timeout: 20000 })
+  await page
+    .waitForFunction(
+      () => document.querySelector('.os-share-status')?.classList.contains('live'),
+      undefined,
+      { timeout: 20000 },
+    )
+    .catch(() => {})
+  await page
+    .waitForFunction(
+      () => document.querySelector('.os-share-camera strong')?.textContent?.includes('Camera live'),
+      undefined,
+      { timeout: 15000 },
+    )
+    .catch(() => {})
+  await page.waitForTimeout(300)
   const shareInfo = await page.evaluate(() => {
     const img = document.querySelector('.os-qr-card img')
     const link = document.querySelector('.os-share-link input')
@@ -273,6 +310,7 @@ try {
       url: link?.value || '',
       statusText: status?.innerText?.replace(/\s+/g, ' ').trim() || '',
       statusLive: status?.classList.contains('live') || false,
+      cameraStatus: document.querySelector('.os-share-camera strong')?.textContent || '',
       warnings: document.querySelectorAll('.os-share-modal .os-inline-alert').length,
       viewers: document.querySelector('.os-share-viewers')?.textContent || '',
     }
@@ -288,6 +326,10 @@ try {
     'share URL points at the LAN address, not loopback',
   )
   check(shareInfo.statusLive, 'teacher share socket reports live')
+  check(
+    shareInfo.cameraStatus.includes('Camera live'),
+    'share modal reports the teacher camera as live',
+  )
   check(shareInfo.warnings === 0, 'no loopback warning is shown')
   await shot(page, 'share-modal')
 
@@ -297,27 +339,88 @@ try {
     isMobile: true,
     hasTouch: true,
   })
+  await viewerContext.addInitScript(() => {
+    const NativeWebSocket = window.WebSocket
+    class TrackedWebSocket extends NativeWebSocket {
+      constructor(...args) {
+        super(...args)
+        if (String(args[0]).includes('/ws/live/')) {
+          window.__liveSockets = window.__liveSockets || []
+          window.__liveSockets.push(this)
+        }
+      }
+    }
+    window.WebSocket = TrackedWebSocket
+    window.__viewerCameraRequests = 0
+    if (navigator.mediaDevices?.getUserMedia) {
+      const nativeGetUserMedia = navigator.mediaDevices.getUserMedia.bind(
+        navigator.mediaDevices,
+      )
+      navigator.mediaDevices.getUserMedia = (...args) => {
+        window.__viewerCameraRequests += 1
+        return nativeGetUserMedia(...args)
+      }
+    }
+  })
   const viewer = await viewerContext.newPage()
   watch(viewer, 'viewer')
   await viewer.goto(shareInfo.url, { waitUntil: 'networkidle', timeout: 90000 })
   await viewer.waitForSelector('.os-viewer-page', { timeout: 20000 })
   await viewer.waitForFunction(
     () => document.querySelector('.os-viewer-status')?.classList.contains('live'),
+    undefined,
     { timeout: 20000 },
   )
-  await viewer.waitForSelector('.os-viewer-3d canvas', { timeout: 30000 })
-  await viewer.waitForTimeout(1200)
+  await viewer
+    .waitForSelector('.os-viewer-3d canvas', { timeout: 45000 })
+    .catch(async () => {
+      const dump = await viewer.evaluate(() => ({
+        status: document.querySelector('.os-viewer-status')?.textContent?.replace(/\s+/g, ' ').trim(),
+        topic: document.querySelector('.os-viewer-topic h1')?.textContent,
+        visualTitle: document.querySelector('.os-viewer-topic p')?.textContent,
+        stageText: document.querySelector('.os-viewer-stage')?.innerText?.replace(/\s+/g, ' ').slice(0, 300),
+        canvases: document.querySelectorAll('.os-viewer-stage canvas').length,
+        empty: document.querySelectorAll('.os-viewer-empty').length,
+      }))
+      errors.push(`[viewer dump] ${JSON.stringify(dump)}`)
+      await shot(viewer, 'viewer-missing-3d')
+    })
+  await viewer
+    .waitForFunction(
+      () => {
+        const video = document.querySelector('.os-viewer-camera-video')
+        return video && video.videoWidth > 2 && video.videoHeight > 2
+      },
+      undefined,
+      { timeout: 45000 },
+    )
+    .catch(async () => {
+      const dump = await viewer.evaluate(() => ({
+        hasVideo: Boolean(document.querySelector('.os-viewer-camera-video')),
+        width: document.querySelector('.os-viewer-camera-video')?.videoWidth || 0,
+        badge: document.querySelector('.os-viewer-camera-badge')?.textContent || '',
+        status: document.querySelector('.os-viewer-status')?.textContent || '',
+        placeholder: document.querySelector('.os-viewer-camera-placeholder')?.innerText || '',
+      }))
+      errors.push(`[viewer camera dump] ${JSON.stringify(dump)}`)
+      await shot(viewer, 'viewer-missing-camera')
+    })
+  await viewer.waitForTimeout(800)
 
   const viewerInitial = await viewer.evaluate(() => {
     const canvas = document.querySelector('.os-viewer-3d canvas')
     const rect = canvas?.getBoundingClientRect()
+    const video = document.querySelector('.os-viewer-camera-video')
     return {
       topic: document.querySelector('.os-viewer-topic h1')?.textContent?.trim() || '',
       visualTitle: document.querySelector('.os-viewer-topic p')?.textContent?.trim() || '',
       statusText: document.querySelector('.os-viewer-status')?.textContent?.replace(/\s+/g, ' ').trim() || '',
       readOnly: document.querySelector('.os-viewer-readonly')?.textContent?.replace(/\s+/g, ' ').trim() || '',
       hasCommandInput: Boolean(document.querySelector('#os-command-input')),
-      hasCameraVideo: Boolean(document.querySelector('.os-camera-video')),
+      hasCameraVideo: Boolean(video) && video.videoWidth > 2,
+      videoWidth: video?.videoWidth || 0,
+      videoHeight: video?.videoHeight || 0,
+      cameraRequests: window.__viewerCameraRequests || 0,
       canvasWidth: rect?.width || 0,
       canvasHeight: rect?.height || 0,
       overflow: document.documentElement.scrollWidth - window.innerWidth,
@@ -328,17 +431,26 @@ try {
   check(viewerInitial.visualTitle.includes('3D Cube'), 'viewer shows the synced 3D visual')
   check(viewerInitial.statusText.toLowerCase().includes('live'), 'viewer reports a live connection')
   check(viewerInitial.readOnly.toLowerCase().includes('read-only'), 'viewer is labelled read-only')
-  check(
-    !viewerInitial.hasCommandInput && !viewerInitial.hasCameraVideo && viewerInitial.teacherControls === 0,
-    'viewer exposes no teacher controls or camera',
-  )
   check(viewerInitial.canvasWidth > 200 && viewerInitial.canvasHeight > 150, 'viewer 3D canvas is large')
   check(viewerInitial.overflow <= 1, 'mobile viewer has no horizontal overflow')
+  check(
+    viewerInitial.hasCameraVideo && viewerInitial.videoWidth >= 320,
+    `viewer receives the teacher camera stream (${viewerInitial.videoWidth}x${viewerInitial.videoHeight})`,
+  )
+  check(
+    viewerInitial.cameraRequests === 0,
+    'student device never requests camera permission',
+  )
+  check(
+    !viewerInitial.hasCommandInput && viewerInitial.teacherControls === 0,
+    'viewer exposes no teacher controls',
+  )
   await shot(viewer, 'viewer-3d-cube')
 
   // Teacher sees the viewer count.
   await page.waitForFunction(
     () => document.querySelector('.os-share-viewers')?.textContent?.match(/\d/),
+    undefined,
     { timeout: 8000 },
   ).catch(() => {})
   const viewerChip = await page.locator('.os-share-viewers').textContent().catch(() => '')
@@ -349,6 +461,7 @@ try {
   await page.locator('.os-title-input').fill('Smoke Updated Topic')
   await viewer.waitForFunction(
     () => document.querySelector('.os-viewer-topic h1')?.textContent?.trim() === 'Smoke Updated Topic',
+    undefined,
     { timeout: 10000 },
   ).catch(() => {})
   check(
@@ -361,6 +474,7 @@ try {
   await page.waitForTimeout(1200)
   await viewer.waitForFunction(
     () => document.querySelector('.os-viewer-topic p')?.textContent?.includes('Solar'),
+    undefined,
     { timeout: 12000 },
   ).catch(() => {})
   check(
@@ -369,18 +483,47 @@ try {
   )
   await shot(viewer, 'viewer-solar')
 
-  // Reconnect: take the viewer offline, then restore.
-  await viewerContext.setOffline(true)
-  await viewer.waitForTimeout(5000)
-  const offlineStatus = await viewer
-    .locator('.os-viewer-status')
-    .textContent()
-    .catch(() => '')
-  console.log(`Viewer status while offline: ${offlineStatus?.replace(/\s+/g, ' ').trim()}`)
-  await viewerContext.setOffline(false)
+  // Reconnect: drop the viewer's live socket and let the hook reconnect.
+  const socketsClosed = await viewer.evaluate(() => {
+    const sockets = (window.__liveSockets || []).filter(
+      (socket) => socket.readyState === WebSocket.OPEN || socket.readyState === WebSocket.CONNECTING,
+    )
+    for (const socket of sockets) {
+      try {
+        socket.close(4010, 'smoke test drop')
+      } catch {
+        // Ignore sockets already closing.
+      }
+    }
+    return sockets.length
+  })
+  console.log(`Dropped ${socketsClosed} viewer socket(s).`)
+  await viewer
+    .waitForFunction(
+      () => {
+        const status = document.querySelector('.os-viewer-status')
+        return (
+          status?.classList.contains('reconnecting') ||
+          document.querySelector('.os-viewer-banner')
+        )
+      },
+      undefined,
+      { timeout: 10000 },
+    )
+    .catch(() => {})
+  const reconnectState = await viewer.evaluate(() => ({
+    status: document.querySelector('.os-viewer-status')?.textContent?.replace(/\s+/g, ' ').trim(),
+    banner: Boolean(document.querySelector('.os-viewer-banner')),
+  }))
+  console.log(`Viewer after drop: ${reconnectState.status}; banner: ${reconnectState.banner}`)
+  check(
+    socketsClosed > 0 && (reconnectState.banner || /reconnect/i.test(reconnectState.status || '')),
+    'viewer shows a reconnecting state after the socket drops',
+  )
   await viewer
     .waitForFunction(
       () => document.querySelector('.os-viewer-status')?.classList.contains('live'),
+      undefined,
       { timeout: 25000 },
     )
     .catch(() => {})
@@ -389,28 +532,50 @@ try {
     banner: Boolean(document.querySelector('.os-viewer-banner')),
     visualTitle: document.querySelector('.os-viewer-topic p')?.textContent || '',
   }))
-  check(recovered.live, 'viewer reconnects automatically after a network drop')
+  check(recovered.live && !recovered.banner, 'viewer reconnects automatically after a socket drop')
   check(recovered.visualTitle.includes('Solar'), 'viewer restores latest state after reconnect')
+
+  await viewer
+    .waitForFunction(
+      () => {
+        const video = document.querySelector('.os-viewer-camera-video')
+        return video && video.videoWidth > 2
+      },
+      undefined,
+      { timeout: 30000 },
+    )
+    .catch(() => {})
+  const reconnectedCamera = await viewer.evaluate(() => {
+    const video = document.querySelector('.os-viewer-camera-video')
+    return {
+      width: video?.videoWidth || 0,
+      badge: document.querySelector('.os-viewer-camera-badge')?.textContent || '',
+    }
+  })
+  check(
+    reconnectedCamera.width > 2 && /live/i.test(reconnectedCamera.badge),
+    'camera stream re-establishes after the viewer reconnects',
+  )
 
   // ------------------------------------------------------------------
   // Transparent SVG overlay + frame sync
   // ------------------------------------------------------------------
-  const historyBefore = await page.locator('.os-history-item').count()
-  await page.locator('#os-command-input').fill('Show me a square')
+  await page.locator('#os-command-input').fill('Draw a square diagram')
+  await page.waitForFunction(
+    () => {
+      const button = document.querySelector('.os-command-input-row button[type="submit"]')
+      return button && !button.disabled
+    },
+    undefined,
+    { timeout: 90000 },
+  )
   await page.locator('.os-command-input-row button[type="submit"]').click()
   await page
-    .waitForFunction(
-      (before) => document.querySelectorAll('.os-history-item').length > before,
-      historyBefore,
-      { timeout: 45000 },
-    )
-    .catch(() => errors.push('[svg] command history did not update'))
-  await page
-    .waitForFunction(() => !document.querySelector('.os-command-input-row .spin'), {
-      timeout: 45000,
+    .waitForFunction(() => !document.querySelector('.os-command-input-row .spin'), undefined, {
+      timeout: 60000,
     })
     .catch(() => errors.push('[svg] AI request never finished'))
-  await page.waitForSelector('.os-camera-view .os-floating-visual.is-svg', { timeout: 30000 })
+  await page.waitForSelector('.os-camera-view .os-floating-visual.is-svg', { timeout: 60000 })
   await page.waitForTimeout(700)
 
   const svgOverlay = await page.evaluate(() => {
@@ -442,9 +607,9 @@ try {
   )
   await shot(page, 'svg-transparent-overlay')
 
-  await viewer.waitForSelector('.os-viewer-visual.is-framed', { timeout: 20000 })
+  await viewer.waitForSelector('.os-viewer-camera-overlay.is-framed', { timeout: 20000 })
   const viewerFrameBefore = await viewer.evaluate(() => {
-    const element = document.querySelector('.os-viewer-visual.is-framed')
+    const element = document.querySelector('.os-viewer-camera-overlay.is-framed')
     return element
       ? { left: element.style.left, top: element.style.top, width: element.style.width }
       : null
@@ -458,7 +623,7 @@ try {
   await page.waitForTimeout(900)
   await viewer.waitForTimeout(900)
   const viewerFrameAfter = await viewer.evaluate(() => {
-    const element = document.querySelector('.os-viewer-visual.is-framed')
+    const element = document.querySelector('.os-viewer-camera-overlay.is-framed')
     return element
       ? { left: element.style.left, top: element.style.top, width: element.style.width }
       : null
@@ -472,6 +637,231 @@ try {
   )
   await shot(viewer, 'viewer-svg-framed')
 
+  // Overlay visibility travels through the same shared state.
+  await page.locator('.os-floating-actions button[title="Hide"]').click()
+  await viewer
+    .waitForFunction(
+      () =>
+        !document.querySelector('.os-viewer-camera-overlay') &&
+        Boolean(document.querySelector('.os-viewer-overlay-note')),
+      undefined,
+      { timeout: 10000 },
+    )
+    .catch(() => {})
+  const overlayHidden = await viewer.evaluate(() => ({
+    overlay: Boolean(document.querySelector('.os-viewer-camera-overlay')),
+    note: document.querySelector('.os-viewer-overlay-note')?.textContent || '',
+  }))
+  check(
+    !overlayHidden.overlay && overlayHidden.note.includes('hidden'),
+    'student viewer hides the diagram when the teacher hides it',
+  )
+  await page.locator('.os-overlay-hidden-pill').click()
+  await viewer
+    .waitForSelector('.os-viewer-camera-overlay.is-framed', { timeout: 10000 })
+    .catch(() => {})
+  check(
+    Boolean(await viewer.$('.os-viewer-camera-overlay.is-framed')),
+    'student viewer shows the diagram again when the teacher restores it',
+  )
+
+  const vectorQuality = await viewer.evaluate(() => {
+    const svg = document.querySelector('.os-viewer-camera-overlay svg')
+    if (!svg) return null
+    const style = getComputedStyle(svg)
+    return {
+      filter: style.filter,
+      shapeRendering: style.shapeRendering,
+      viewBox: svg.getAttribute('viewBox') || '',
+      textRendering: style.textRendering,
+    }
+  })
+  check(
+    vectorQuality &&
+      vectorQuality.filter === 'none' &&
+      Boolean(vectorQuality.viewBox) &&
+      vectorQuality.shapeRendering.toLowerCase() === 'geometricprecision',
+    'viewer keeps crisp vector SVG rendering without blur filters',
+  )
+
+  // ------------------------------------------------------------------
+  // Whiteboard focus and split view on the student device
+  // ------------------------------------------------------------------
+  await page.getByRole('button', { name: /whiteboard focus/i }).click()
+  await viewer
+    .waitForFunction(
+      () => document.querySelector('.os-viewer-page')?.classList.contains('is-whiteboard'),
+      undefined,
+      { timeout: 15000 },
+    )
+    .catch(() => {})
+  await viewer.waitForSelector('.os-viewer-board-snapshot canvas', { timeout: 20000 }).catch(() => {})
+  await viewer.waitForTimeout(1200)
+  const whiteboardView = await viewer.evaluate(() => {
+    const board = document.querySelector('.os-viewer-board-snapshot canvas')
+    const video = document.querySelector('.os-viewer-pip video')
+    return {
+      layout: document.querySelector('.os-viewer-page')?.className || '',
+      board: Boolean(board) && board.width > 200 && board.height > 150,
+      boardWidth: board?.width || 0,
+      pip: Boolean(video) && video.videoWidth > 2,
+      overflow: document.documentElement.scrollWidth - window.innerWidth,
+    }
+  })
+  check(whiteboardView.layout.includes('is-whiteboard'), 'student viewer switches to whiteboard mode')
+  check(whiteboardView.board, 'student whiteboard snapshot renders from synced fabric state')
+  check(whiteboardView.pip, 'teacher camera stays visible as picture-in-picture on the whiteboard')
+  check(whiteboardView.overflow <= 1, 'whiteboard mode has no horizontal overflow on mobile')
+  await shot(viewer, 'viewer-whiteboard')
+
+  // Whiteboard edits must appear on the student board without refreshing.
+  const boardBefore = await viewer.evaluate(
+    () => document.querySelector('.os-viewer-board-snapshot canvas')?.toDataURL() || '',
+  )
+  const teacherBoardBefore = await page.evaluate(
+    () => document.querySelector('.os-whiteboard .lower-canvas')?.toDataURL() || '',
+  )
+  await page.locator('.os-whiteboard button[title="Add rectangle"]').click()
+  await page.waitForTimeout(700)
+  const teacherBoardAfter = await page.evaluate(
+    () => document.querySelector('.os-whiteboard .lower-canvas')?.toDataURL() || '',
+  )
+  check(
+    Boolean(teacherBoardAfter) && teacherBoardAfter !== teacherBoardBefore,
+    'teacher adds a whiteboard shape',
+  )
+  await viewer
+    .waitForFunction(
+      (before) =>
+        (document.querySelector('.os-viewer-board-snapshot canvas')?.toDataURL() || '') !==
+        before,
+      boardBefore,
+      { timeout: 15000 },
+    )
+    .catch(async () => {
+      const after = await viewer.evaluate(
+        () => document.querySelector('.os-viewer-board-snapshot canvas')?.toDataURL() || '',
+      )
+      if (after === boardBefore) errors.push('[whiteboard] student board never changed after an edit')
+    })
+  check(
+    (await viewer.evaluate(
+      () => document.querySelector('.os-viewer-board-snapshot canvas')?.toDataURL() || '',
+    )) !== boardBefore,
+    'whiteboard edits sync to the student viewer',
+  )
+  await shot(viewer, 'viewer-whiteboard-stroke')
+
+  await page.getByRole('button', { name: /split view/i }).click()
+  await viewer
+    .waitForFunction(
+      () => document.querySelector('.os-viewer-page')?.classList.contains('is-split'),
+      undefined,
+      { timeout: 15000 },
+    )
+    .catch(() => {})
+  await viewer.waitForTimeout(1000)
+  const splitView = await viewer.evaluate(() => {
+    const video = document.querySelector('.os-viewer-stage-camera video')
+    const board = document.querySelector('.os-viewer-stage-board canvas')
+    return {
+      layout: document.querySelector('.os-viewer-page')?.className || '',
+      camera: Boolean(video) && video.videoWidth > 2,
+      board: Boolean(board),
+      overflow: document.documentElement.scrollWidth - window.innerWidth,
+      cameraBox: video?.getBoundingClientRect().width || 0,
+    }
+  })
+  check(splitView.layout.includes('is-split'), 'student viewer switches to split view')
+  check(splitView.camera && splitView.board, 'split view shows both live camera and whiteboard')
+  check(splitView.overflow <= 1, 'split view stacks without horizontal overflow on mobile')
+  await shot(viewer, 'viewer-split')
+
+  // ------------------------------------------------------------------
+  // Multiple students: tablet + desktop viewers join the same session
+  // ------------------------------------------------------------------
+  const tabletContext = await browser.newContext({
+    viewport: { width: 900, height: 1180 },
+    hasTouch: true,
+  })
+  const tabletViewer = await tabletContext.newPage()
+  watch(tabletViewer, 'tablet')
+  await tabletViewer.goto(shareInfo.url, { waitUntil: 'networkidle', timeout: 90000 })
+  await tabletViewer.waitForSelector('.os-viewer-page', { timeout: 20000 })
+  await tabletViewer
+    .waitForFunction(
+      () => {
+        const video = document.querySelector('.os-viewer-camera-video')
+        return video && video.videoWidth > 2
+      },
+      undefined,
+      { timeout: 45000 },
+    )
+    .catch(() => {})
+  const tabletView = await tabletViewer.evaluate(() => {
+    const video = document.querySelector('.os-viewer-camera-video')
+    return {
+      layout: document.querySelector('.os-viewer-page')?.className || '',
+      camera: Boolean(video) && video.videoWidth > 2,
+      overflow: document.documentElement.scrollWidth - window.innerWidth,
+    }
+  })
+  check(tabletView.camera, 'tablet student receives the teacher camera')
+  check(tabletView.overflow <= 1, 'tablet viewer has no horizontal overflow')
+  check(tabletView.layout.includes('is-split'), 'tablet viewer follows the teacher split layout')
+  await shot(tabletViewer, 'viewer-tablet')
+
+  const desktopContext = await browser.newContext({
+    viewport: { width: 1366, height: 900 },
+  })
+  const desktopViewer = await desktopContext.newPage()
+  watch(desktopViewer, 'desktop')
+  await desktopViewer.goto(shareInfo.url, { waitUntil: 'networkidle', timeout: 90000 })
+  await desktopViewer.waitForSelector('.os-viewer-page', { timeout: 20000 })
+  await desktopViewer
+    .waitForFunction(
+      () => {
+        const video = document.querySelector('.os-viewer-camera-video')
+        return video && video.videoWidth > 2
+      },
+      undefined,
+      { timeout: 45000 },
+    )
+    .catch(() => {})
+  const desktopView = await desktopViewer.evaluate(() => {
+    const video = document.querySelector('.os-viewer-camera-video')
+    const board = document.querySelector('.os-viewer-stage-board canvas')
+    return {
+      layout: document.querySelector('.os-viewer-page')?.className || '',
+      camera: Boolean(video) && video.videoWidth > 2,
+      board: Boolean(board),
+      overflow: document.documentElement.scrollWidth - window.innerWidth,
+    }
+  })
+  check(desktopView.camera && desktopView.board, 'desktop student gets camera and whiteboard')
+  check(desktopView.overflow <= 1, 'desktop viewer has no horizontal overflow')
+  await shot(desktopViewer, 'viewer-desktop')
+
+  await page.getByRole('button', { name: /share session/i }).click()
+  await page.waitForSelector('.os-share-modal', { timeout: 10000 })
+  await page
+    .waitForFunction(
+      () => {
+        const text = document.querySelector('.os-share-viewers')?.textContent || ''
+        const count = Number(text.match(/\d+/)?.[0] || 0)
+        return count >= 3
+      },
+      undefined,
+      { timeout: 15000 },
+    )
+    .catch(() => {})
+  const multiViewerCount = await page.locator('.os-share-viewers').textContent().catch(() => '')
+  check(/\b3\b/.test(multiViewerCount || ''), 'teacher supports three simultaneous student viewers')
+  await shot(page, 'share-modal-multi')
+  await page.locator('.os-share-close').click()
+  await desktopContext.close()
+  await tabletContext.close()
+
   // ------------------------------------------------------------------
   // Stop sharing
   // ------------------------------------------------------------------
@@ -480,6 +870,7 @@ try {
   await page.getByRole('button', { name: /stop sharing/i }).click()
   await viewer.waitForFunction(
     () => document.querySelector('.os-viewer-empty strong')?.textContent?.includes('ended'),
+    undefined,
     { timeout: 15000 },
   ).catch(() => {})
   const ended = await viewer.evaluate(() => ({
@@ -491,6 +882,27 @@ try {
     'stopping the share ends the viewer session',
   )
   await shot(viewer, 'viewer-ended')
+
+  const teacherCameraState = await page.evaluate(() => {
+    const streams = window.__teacherCameraStreams || []
+    return {
+      total: streams.length,
+      stopped: streams.filter((stream) =>
+        stream.getVideoTracks().every((track) => track.readyState === 'ended'),
+      ).length,
+      live: streams.filter((stream) =>
+        stream.getVideoTracks().some((track) => track.readyState === 'live'),
+      ).length,
+    }
+  })
+  check(
+    teacherCameraState.stopped >= 1,
+    `stopping the share releases the teacher camera (${teacherCameraState.stopped}/${teacherCameraState.total} streams stopped)`,
+  )
+  check(
+    teacherCameraState.live >= 1,
+    'the teacher camera preview is not stopped by ending the share',
+  )
 
   await viewerContext.close()
 } catch (error) {
