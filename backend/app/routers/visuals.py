@@ -5,7 +5,7 @@ from fastapi import APIRouter, HTTPException, Query
 from fastapi.responses import Response
 
 from ..services.svg_factory import build_svg
-from ..services.wikimedia import search_images
+from ..services.wikimedia import HEADERS, search_images
 
 router = APIRouter()
 
@@ -49,7 +49,7 @@ async def image_proxy(url: str = Query(..., min_length=8)):
 
     try:
         async with httpx.AsyncClient(
-            timeout=30, follow_redirects=True, headers={"User-Agent": "OraSketch/1.0"}
+            timeout=30, follow_redirects=True, headers=HEADERS
         ) as client:
             response = await client.get(url)
         if response.status_code >= 400:

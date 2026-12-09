@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useRef, useCallback } from 'react';
+import { Link } from 'react-router-dom';
 import {
   Mic,
   MicOff,
@@ -131,17 +132,23 @@ export default function Demo() {
       <header className="minimal-header">
         <div className="minimal-brand">
           <div className="brand-dot" />
-          <span className="brand-name">Voice Canvas</span>
+          <span className="brand-name">OraSketch</span>
+          <span className="brand-subname">Voice Canvas demo</span>
         </div>
 
-        <button
-          type="button"
-          className={`live-status-pill ${isLive ? 'active' : ''}`}
-          onClick={toggleListening}
-        >
-          <span className="live-indicator-dot" />
-          {isLive ? 'Listening Live' : 'Click to Listen'}
-        </button>
+        <div className="minimal-header-actions">
+          <Link to="/orasketch" className="demo-back-link">
+            Dashboard
+          </Link>
+          <button
+            type="button"
+            className={`live-status-pill ${isLive ? 'active' : ''}`}
+            onClick={toggleListening}
+          >
+            <span className="live-indicator-dot" />
+            {isLive ? 'Listening Live' : 'Click to Listen'}
+          </button>
+        </div>
       </header>
 
       {/* Main Row: Mic & Live Stream (Left) + White Page (Right) */}
@@ -244,7 +251,7 @@ export default function Demo() {
               {selectedImage && (
                 <div className="bar-actions">
                   <a
-                    href={selectedImage.url}
+                    href={selectedImage.sourceUrl || selectedImage.url}
                     target="_blank"
                     rel="noopener noreferrer"
                     className="action-icon-btn"

@@ -19,14 +19,15 @@ export function exportCanvasPDF(canvas, filename = 'orasketch-whiteboard') {
   if (!canvas) return
   const width = canvas.getWidth()
   const height = canvas.getHeight()
-  const dataUrl = canvas.toDataURL({ format: 'png', multiplier: 2 })
+  const dataUrl = canvas.toDataURL({ format: 'jpeg', quality: 0.95, multiplier: 2 })
   const pdf = new jsPDF({
     orientation: width >= height ? 'landscape' : 'portrait',
     unit: 'px',
     format: [width, height],
     hotfixes: ['px_scaling'],
+    compress: true,
   })
-  pdf.addImage(dataUrl, 'PNG', 0, 0, width, height)
+  pdf.addImage(dataUrl, 'JPEG', 0, 0, width, height)
   pdf.save(`${filename}.pdf`)
 }
 

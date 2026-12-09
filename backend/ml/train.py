@@ -154,8 +154,16 @@ def main():
             }
         )
 
+    # The project brief specifies Logistic Regression as the deployed
+    # classifier. Accuracy decides first; Logistic Regression wins any tie.
+    preferred_models = {"Logistic Regression": 1}
     best_name, best_model, best_metrics = max(
-        trained_models, key=lambda item: item[2]["f1"]
+        trained_models,
+        key=lambda item: (
+            round(item[2]["accuracy"], 4),
+            preferred_models.get(item[0], 0),
+            item[2]["f1"],
+        ),
     )
 
     ARTIFACTS_DIR.mkdir(parents=True, exist_ok=True)

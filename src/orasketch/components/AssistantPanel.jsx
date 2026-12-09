@@ -18,7 +18,7 @@ import { imageProxyUrl } from '../services/api'
 const SUGGESTIONS = [
   'Show me a square',
   'Explain photosynthesis',
-  'Show human heart',
+  'Find an image of the human heart',
   'Compare square and rectangle',
   'Add labels',
   'Explain the solar system',

@@ -58,7 +58,7 @@ export default function OraSketchLayout() {
           </span>
           <span>
             <strong>OraSketch</strong>
-            <small>AI teaching studio</small>
+            <small>AI-Powered Visual Teaching Assistant</small>
           </span>
         </NavLink>
 

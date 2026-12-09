@@ -317,7 +317,11 @@ export default function LiveSession() {
       }
 
       if (intent === 'MODIFY_VISUAL') {
-        applyModification(result)
+        if (!currentVisualRef.current) {
+          await handleSvgCommand(result)
+        } else {
+          applyModification(result)
+        }
         return
       }
 

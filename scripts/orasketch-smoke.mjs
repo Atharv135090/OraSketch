@@ -50,7 +50,7 @@ async function shot(name) {
 }
 
 async function visit(route, name) {
-  await page.goto(`http://localhost:5173${route}`, {
+  await page.goto(`http://127.0.0.1:5173${route}`, {
     waitUntil: 'networkidle',
     timeout: 90000,
   })
@@ -62,11 +62,25 @@ async function visit(route, name) {
 
 try {
   // Deterministic local storage for this run.
-  await page.goto('http://localhost:5173/orasketch', {
+  await page.goto('http://127.0.0.1:5173/orasketch', {
     waitUntil: 'domcontentloaded',
     timeout: 120000,
   })
   await page.evaluate(() => localStorage.clear())
+
+  await page.goto('http://127.0.0.1:5173/', {
+    waitUntil: 'networkidle',
+    timeout: 120000,
+  })
+  const rootUrl = page.url()
+  const rootTitle = await page.title()
+  console.log(`ROOT ${rootUrl} :: ${rootTitle}`)
+  if (!rootUrl.endsWith('/orasketch')) {
+    errors.push(`[root route] expected /orasketch, got ${rootUrl}`)
+  }
+  if (!rootTitle.includes('OraSketch')) {
+    errors.push(`[root branding] missing OraSketch in title: ${rootTitle}`)
+  }
 
   await visit('/orasketch', 'dashboard')
   const hero = await page.locator('.os-hero-copy h1').innerText().catch(() => '')
@@ -126,21 +140,23 @@ try {
   await page.waitForTimeout(700)
   console.log(`Floating overlay visuals: ${await page.locator('.os-floating-visual').count()}`)
   await shot('camera-overlay')
-  await page.getByRole('button', { name: /^Whiteboard$/ }).click()
+  await page.getByRole('button', { name: /whiteboard mode/i }).click()
   await page.waitForTimeout(700)
   console.log(`After whiteboard switch, empty overlay: ${await page.locator('.os-whiteboard-empty').count()}`)
 
   // Image retrieval through the assistant suggestion.
-  await page.getByRole('button', { name: 'Show human heart' }).click()
+  await page.getByRole('button', { name: 'Find an image of the human heart' }).click()
   await page.waitForSelector('.os-image-card', { timeout: 90000 })
+  await page.locator('.os-image-grid').evaluate((element) => {
+    element.scrollIntoView({ block: 'center' })
+  })
   await page.waitForTimeout(2500)
   const imageCards = await page.locator('.os-image-card').count()
-  const imageLoaded = await page
-    .locator('.os-image-card img')
-    .first()
-    .evaluate((image) => image.complete && image.naturalWidth > 0)
-    .catch(() => false)
-  console.log(`Image cards: ${imageCards}; first loaded: ${imageLoaded}`)
+  const loadedImages = await page.locator('.os-image-card img').evaluateAll((images) =>
+    images.filter((image) => image.complete && image.naturalWidth > 0).length,
+  )
+  const imageLoaded = loadedImages > 0
+  console.log(`Image cards: ${imageCards}; loaded: ${loadedImages}; any loaded: ${imageLoaded}`)
   await shot('image-results')
 
   // Microphone start/stop through the secure proxy.

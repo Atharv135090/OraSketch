@@ -2471,10 +2471,18 @@
 }
 
 .os-live-grid.camera-pip .os-camera-controls,
-.os-live-grid.camera-pip .os-camera-modes,
 .os-live-grid.camera-pip .os-camera-placeholder span,
 .os-live-grid.camera-pip .os-inline-alert {
   display: none;
+}
+
+.os-live-grid.camera-pip .os-camera-modes {
+  padding: 3px;
+}
+
+.os-live-grid.camera-pip .os-mode-btn {
+  padding: 4px 2px;
+  font-size: 9.5px;
 }
 
 .os-live-grid.camera-pip .os-camera-placeholder {

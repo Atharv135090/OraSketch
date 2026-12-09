@@ -160,7 +160,7 @@ export default function Dashboard() {
       <section className="os-hero">
         <div className="os-hero-copy">
           <span className="os-eyebrow">
-            <Sparkles size={14} /> Speak it. Visualize it. Teach it.
+            <Sparkles size={14} /> OraSketch – AI-Powered Visual Teaching Assistant
           </span>
           <h1>
             Your voice becomes

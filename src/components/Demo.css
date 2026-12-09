@@ -56,6 +56,34 @@
   color: #ffffff;
 }
 
+.brand-subname {
+  padding-left: 0.7rem;
+  border-left: 1px solid var(--border-subtle);
+  color: var(--text-secondary);
+  font-size: 0.7rem;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.minimal-header-actions {
+  display: flex;
+  align-items: center;
+  gap: 1rem;
+}
+
+.demo-back-link {
+  color: var(--text-secondary);
+  font-size: 0.85rem;
+  font-weight: 600;
+  text-decoration: none;
+  transition: color 0.2s ease;
+}
+
+.demo-back-link:hover {
+  color: #ffffff;
+}
+
 .live-status-pill {
   background: rgba(255, 255, 255, 0.04);
   border: 1px solid var(--border-subtle);
