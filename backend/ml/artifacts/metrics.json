@@ -1,0 +1,228 @@
+{
+  "status": "trained",
+  "model_name": "Linear SVM",
+  "trained_at": "2026-12-09T04:18:07.375343+00:00",
+  "dataset_size": 304,
+  "train_size": 243,
+  "test_size": 61,
+  "intent_count": 9,
+  "intents": [
+    "ADD_ANNOTATION",
+    "CLEAR_CANVAS",
+    "COMPARE_CONCEPTS",
+    "EXPLAIN_CONCEPT",
+    "GENERATE_DIAGRAM",
+    "MODIFY_VISUAL",
+    "REMOVE_VISUAL",
+    "RETRIEVE_IMAGE",
+    "SHOW_FORMULA"
+  ],
+  "class_counts": {
+    "ADD_ANNOTATION": 35,
+    "CLEAR_CANVAS": 30,
+    "COMPARE_CONCEPTS": 35,
+    "EXPLAIN_CONCEPT": 35,
+    "GENERATE_DIAGRAM": 35,
+    "MODIFY_VISUAL": 35,
+    "REMOVE_VISUAL": 30,
+    "RETRIEVE_IMAGE": 35,
+    "SHOW_FORMULA": 34
+  },
+  "accuracy": 0.8197,
+  "precision": 0.8517,
+  "recall": 0.8197,
+  "f1": 0.8193,
+  "cv_accuracy_mean": 0.8105,
+  "cv_accuracy_std": 0.031,
+  "confusion_matrix": [
+    [
+      6,
+      0,
+      0,
+      1,
+      0,
+      0,
+      0,
+      0,
+      0
+    ],
+    [
+      0,
+      6,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0
+    ],
+    [
+      0,
+      0,
+      7,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0
+    ],
+    [
+      0,
+      0,
+      0,
+      5,
+      2,
+      0,
+      0,
+      0,
+      0
+    ],
+    [
+      0,
+      0,
+      0,
+      0,
+      7,
+      0,
+      0,
+      0,
+      0
+    ],
+    [
+      0,
+      0,
+      0,
+      0,
+      0,
+      6,
+      0,
+      1,
+      0
+    ],
+    [
+      0,
+      2,
+      0,
+      0,
+      0,
+      0,
+      3,
+      0,
+      1
+    ],
+    [
+      0,
+      0,
+      0,
+      2,
+      0,
+      0,
+      0,
+      5,
+      0
+    ],
+    [
+      0,
+      0,
+      0,
+      1,
+      1,
+      0,
+      0,
+      0,
+      5
+    ]
+  ],
+  "classification_report": {
+    "ADD_ANNOTATION": {
+      "precision": 1.0,
+      "recall": 0.8571428571428571,
+      "f1-score": 0.9230769230769231,
+      "support": 7.0
+    },
+    "CLEAR_CANVAS": {
+      "precision": 0.75,
+      "recall": 1.0,
+      "f1-score": 0.8571428571428571,
+      "support": 6.0
+    },
+    "COMPARE_CONCEPTS": {
+      "precision": 1.0,
+      "recall": 1.0,
+      "f1-score": 1.0,
+      "support": 7.0
+    },
+    "EXPLAIN_CONCEPT": {
+      "precision": 0.5555555555555556,
+      "recall": 0.7142857142857143,
+      "f1-score": 0.625,
+      "support": 7.0
+    },
+    "GENERATE_DIAGRAM": {
+      "precision": 0.7,
+      "recall": 1.0,
+      "f1-score": 0.8235294117647058,
+      "support": 7.0
+    },
+    "MODIFY_VISUAL": {
+      "precision": 1.0,
+      "recall": 0.8571428571428571,
+      "f1-score": 0.9230769230769231,
+      "support": 7.0
+    },
+    "REMOVE_VISUAL": {
+      "precision": 1.0,
+      "recall": 0.5,
+      "f1-score": 0.6666666666666666,
+      "support": 6.0
+    },
+    "RETRIEVE_IMAGE": {
+      "precision": 0.8333333333333334,
+      "recall": 0.7142857142857143,
+      "f1-score": 0.7692307692307693,
+      "support": 7.0
+    },
+    "SHOW_FORMULA": {
+      "precision": 0.8333333333333334,
+      "recall": 0.7142857142857143,
+      "f1-score": 0.7692307692307693,
+      "support": 7.0
+    },
+    "accuracy": 0.819672131147541,
+    "macro avg": {
+      "precision": 0.8524691358024691,
+      "recall": 0.8174603174603176,
+      "f1-score": 0.8174393689099572,
+      "support": 61.0
+    },
+    "weighted avg": {
+      "precision": 0.8517304189435337,
+      "recall": 0.819672131147541,
+      "f1-score": 0.8192601756970128,
+      "support": 61.0
+    }
+  },
+  "comparison": [
+    {
+      "model_name": "Logistic Regression",
+      "accuracy": 0.8197,
+      "precision": 0.8494,
+      "recall": 0.8197,
+      "f1": 0.8166,
+      "cv_accuracy_mean": 0.8105,
+      "cv_accuracy_std": 0.0408
+    },
+    {
+      "model_name": "Linear SVM",
+      "accuracy": 0.8197,
+      "precision": 0.8517,
+      "recall": 0.8197,
+      "f1": 0.8193,
+      "cv_accuracy_mean": 0.8105,
+      "cv_accuracy_std": 0.031
+    }
+  ],
+  "model_file": "intent_model.joblib"
+}

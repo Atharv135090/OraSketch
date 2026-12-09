@@ -1,0 +1,437 @@
+/* ==========================================================================
+   2FFrame Carousel (C5QWBQD) - 3D Profile Card Carousel
+   ========================================================================== */
+
+.car-container {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  min-height: 100vh;
+  overflow: hidden;
+  user-select: none;
+  font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  transition: background-color 0.6s cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+/* Light Studio Theme (Scene 1 & 4) */
+.car-container.theme-light {
+  background: radial-gradient(circle at 50% 45%, #f5f3ef 0%, #e6e2da 55%, #d5cfc4 100%);
+  color: #1a1a1a;
+}
+
+/* Dark Cinematic Theme (Scene 2 & 3) */
+.car-container.theme-dark {
+  background: radial-gradient(circle at 50% 50%, #16161a 0%, #0a0a0c 60%, #030304 100%);
+  color: #ffffff;
+}
+
+/* Studio Vignette Overlay */
+.car-vignette {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  z-index: 1;
+}
+
+.theme-light .car-vignette {
+  background: radial-gradient(ellipse at 50% 50%, transparent 40%, rgba(185, 178, 168, 0.35) 80%, rgba(150, 142, 130, 0.5) 100%);
+}
+
+.theme-dark .car-vignette {
+  background: radial-gradient(ellipse at 50% 50%, transparent 35%, rgba(0, 0, 0, 0.5) 75%, rgba(0, 0, 0, 0.85) 100%);
+}
+
+/* 3D Stage */
+.car-stage {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  perspective: 1400px;
+  transform-style: preserve-3d;
+  pointer-events: auto;
+}
+
+/* ==========================================================================
+   Card Styling
+   ========================================================================== */
+
+.car-card {
+  position: absolute;
+  width: 215px;
+  height: 285px;
+  border-radius: 28px;
+  overflow: hidden;
+  cursor: pointer;
+  will-change: transform, opacity, filter;
+  transform-origin: center center;
+  background-color: #2a2a2e;
+  box-shadow: 
+    0 22px 45px -10px rgba(0, 0, 0, 0.35),
+    0 10px 20px -5px rgba(0, 0, 0, 0.2),
+    0 0 0 1px rgba(255, 255, 255, 0.35) inset;
+  transition: box-shadow 0.35s cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.car-card.is-active-hero {
+  box-shadow: 
+    0 35px 80px -15px rgba(0, 0, 0, 0.5),
+    0 15px 35px -8px rgba(0, 0, 0, 0.3),
+    0 0 0 2.5px rgba(255, 255, 255, 0.95) inset,
+    0 0 35px rgba(255, 255, 255, 0.35);
+}
+
+.car-card:hover {
+  box-shadow: 
+    0 32px 70px -12px rgba(0, 0, 0, 0.45),
+    0 0 0 2px rgba(255, 255, 255, 0.85) inset;
+}
+
+/* Card Image */
+.car-card-img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+  pointer-events: none;
+  transition: transform 0.5s cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.car-card:hover .car-card-img,
+.car-card.is-active-hero .car-card-img {
+  transform: scale(1.05);
+}
+
+/* Bottom Text Gradient Overlay */
+.car-card-overlay {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background: linear-gradient(
+    180deg,
+    transparent 0%,
+    transparent 45%,
+    rgba(8, 6, 10, 0.25) 60%,
+    rgba(8, 6, 10, 0.72) 82%,
+    rgba(6, 4, 8, 0.92) 100%
+  );
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+  padding: 18px 20px;
+  box-sizing: border-box;
+}
+
+.car-card-name {
+  color: #ffffff;
+  font-size: 1.18rem;
+  font-weight: 700;
+  line-height: 1.2;
+  letter-spacing: -0.015em;
+  margin: 0;
+  text-shadow: 0 2px 8px rgba(0, 0, 0, 0.8);
+}
+
+.car-card-role {
+  color: rgba(255, 255, 255, 0.88);
+  font-size: 0.82rem;
+  font-weight: 400;
+  letter-spacing: 0.01em;
+  margin-top: 3px;
+  text-shadow: 0 1px 4px rgba(0, 0, 0, 0.8);
+}
+
+/* Card Role Badge */
+.car-card-badge {
+  position: absolute;
+  top: 14px;
+  right: 14px;
+  padding: 4px 10px;
+  background: rgba(255, 255, 255, 0.25);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+  border-radius: 9999px;
+  color: #ffffff;
+  font-size: 0.68rem;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  border: 1px solid rgba(255, 255, 255, 0.4);
+}
+
+/* ==========================================================================
+   Top Header & Controls
+   ========================================================================== */
+
+.car-topbar {
+  position: absolute;
+  top: 24px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 100;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  pointer-events: auto;
+  max-width: 95vw;
+}
+
+/* Glassmorphic Pill Controls */
+.car-pill-group {
+  display: flex;
+  align-items: center;
+  background: rgba(255, 255, 255, 0.8);
+  backdrop-filter: blur(16px);
+  -webkit-backdrop-filter: blur(16px);
+  padding: 4px;
+  border-radius: 9999px;
+  border: 1px solid rgba(255, 255, 255, 0.8);
+  box-shadow: 0 10px 25px -5px rgba(0, 0, 0, 0.1);
+}
+
+.theme-dark .car-pill-group {
+  background: rgba(25, 25, 30, 0.75);
+  border-color: rgba(255, 255, 255, 0.15);
+  box-shadow: 0 12px 30px rgba(0, 0, 0, 0.6);
+}
+
+.car-pill-btn {
+  background: none;
+  border: none;
+  padding: 8px 16px;
+  border-radius: 9999px;
+  font-size: 0.82rem;
+  font-weight: 600;
+  color: #555555;
+  cursor: pointer;
+  transition: all 0.25s ease;
+  white-space: nowrap;
+}
+
+.theme-dark .car-pill-btn {
+  color: #aaaaaa;
+}
+
+.car-pill-btn.is-active {
+  background: #111827;
+  color: #ffffff;
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.2);
+}
+
+.theme-dark .car-pill-btn.is-active {
+  background: #ffffff;
+  color: #111827;
+  box-shadow: 0 4px 15px rgba(255, 255, 255, 0.25);
+}
+
+/* Tour / Play Button */
+.car-tour-btn {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 22px;
+  border-radius: 9999px;
+  background: #111827;
+  color: #ffffff;
+  font-size: 0.85rem;
+  font-weight: 600;
+  border: none;
+  cursor: pointer;
+  box-shadow: 0 10px 25px rgba(0, 0, 0, 0.25);
+  transition: all 0.25s ease;
+}
+
+.theme-dark .car-tour-btn {
+  background: #ffffff;
+  color: #111827;
+  box-shadow: 0 0 25px rgba(255, 255, 255, 0.35);
+}
+
+.car-tour-btn:hover {
+  transform: translateY(-2px) scale(1.03);
+}
+
+.car-tour-btn:active {
+  transform: translateY(0) scale(0.97);
+}
+
+.car-tour-btn.is-playing {
+  background: #f59e0b;
+  color: #ffffff;
+}
+
+.car-pulse-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: #10b981;
+  box-shadow: 0 0 8px #10b981;
+  animation: carPulse 1.5s infinite;
+}
+
+@keyframes carPulse {
+  0%, 100% { opacity: 1; transform: scale(1); }
+  50% { opacity: 0.4; transform: scale(0.8); }
+}
+
+/* Theme Toggle Button */
+.car-theme-toggle {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 40px;
+  height: 40px;
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.8);
+  backdrop-filter: blur(16px);
+  -webkit-backdrop-filter: blur(16px);
+  border: 1px solid rgba(255, 255, 255, 0.8);
+  cursor: pointer;
+  color: #333333;
+  box-shadow: 0 8px 20px rgba(0, 0, 0, 0.1);
+  transition: all 0.25s ease;
+}
+
+.theme-dark .car-theme-toggle {
+  background: rgba(25, 25, 30, 0.75);
+  border-color: rgba(255, 255, 255, 0.15);
+  color: #ffffff;
+  box-shadow: 0 8px 20px rgba(0, 0, 0, 0.5);
+}
+
+.car-theme-toggle:hover {
+  transform: scale(1.08);
+}
+
+/* ==========================================================================
+   Bottom Navigation HUD
+   ========================================================================== */
+
+.car-hud {
+  position: absolute;
+  bottom: 28px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 100;
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  background: rgba(255, 255, 255, 0.85);
+  backdrop-filter: blur(16px);
+  -webkit-backdrop-filter: blur(16px);
+  padding: 10px 22px;
+  border-radius: 9999px;
+  box-shadow: 0 12px 35px -5px rgba(0, 0, 0, 0.15);
+  border: 1px solid rgba(255, 255, 255, 0.9);
+  pointer-events: auto;
+}
+
+.theme-dark .car-hud {
+  background: rgba(20, 20, 25, 0.8);
+  border-color: rgba(255, 255, 255, 0.15);
+  box-shadow: 0 16px 40px rgba(0, 0, 0, 0.7);
+}
+
+.car-hud-info {
+  display: flex;
+  flex-direction: column;
+  min-width: 140px;
+}
+
+.car-hud-title {
+  font-size: 0.9rem;
+  font-weight: 700;
+  line-height: 1.2;
+}
+
+.theme-light .car-hud-title { color: #111827; }
+.theme-dark .car-hud-title { color: #ffffff; }
+
+.car-hud-subtitle {
+  font-size: 0.74rem;
+  font-weight: 500;
+  opacity: 0.75;
+  margin-top: 1px;
+}
+
+.theme-light .car-hud-subtitle { color: #4b5563; }
+.theme-dark .car-hud-subtitle { color: #9ca3af; }
+
+.car-hud-dots {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.car-hud-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: rgba(0, 0, 0, 0.18);
+  cursor: pointer;
+  transition: all 0.3s cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.theme-dark .car-hud-dot {
+  background: rgba(255, 255, 255, 0.25);
+}
+
+.car-hud-dot.is-active {
+  width: 22px;
+  border-radius: 10px;
+  background: #111827;
+}
+
+.theme-dark .car-hud-dot.is-active {
+  background: #ffffff;
+  box-shadow: 0 0 10px rgba(255, 255, 255, 0.8);
+}
+
+.car-hud-btn {
+  background: none;
+  border: none;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 6px;
+  border-radius: 50%;
+  color: inherit;
+  opacity: 0.85;
+  transition: transform 0.15s, opacity 0.15s;
+}
+
+.car-hud-btn:hover {
+  opacity: 1;
+  transform: scale(1.15);
+}
+
+.car-hud-btn:active {
+  transform: scale(0.92);
+}
+
+/* Tour Progress Line */
+.car-tour-progress {
+  position: absolute;
+  bottom: 0;
+  left: 0;
+  right: 0;
+  height: 3px;
+  background: rgba(0, 0, 0, 0.08);
+  z-index: 101;
+}
+
+.theme-dark .car-tour-progress {
+  background: rgba(255, 255, 255, 0.1);
+}
+
+.car-tour-progress-bar {
+  height: 100%;
+  background: linear-gradient(90deg, #f59e0b, #ef4444, #8b5cf6, #3b82f6);
+  transition: width 0.1s linear;
+}

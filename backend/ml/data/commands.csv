@@ -1,0 +1,306 @@
+text,intent
+"show me a square",GENERATE_DIAGRAM
+"draw a circle",GENERATE_DIAGRAM
+"generate a diagram of the water cycle",GENERATE_DIAGRAM
+"create a triangle diagram",GENERATE_DIAGRAM
+"draw a rectangle on the board",GENERATE_DIAGRAM
+"show a diagram of the human digestive system",GENERATE_DIAGRAM
+"make a flowchart of photosynthesis",GENERATE_DIAGRAM
+"generate a mind map for the solar system",GENERATE_DIAGRAM
+"draw the plant cell structure",GENERATE_DIAGRAM
+"show me a diagram of an electric circuit",GENERATE_DIAGRAM
+"create a labelled diagram of the human eye",GENERATE_DIAGRAM
+"draw a simple graph of y equals x squared",GENERATE_DIAGRAM
+"generate a block diagram of a computer",GENERATE_DIAGRAM
+"show the layers of the atmosphere",GENERATE_DIAGRAM
+"draw a diagram for the water cycle",GENERATE_DIAGRAM
+"create a flowchart for the software development life cycle",GENERATE_DIAGRAM
+"show me the structure of an atom",GENERATE_DIAGRAM
+"generate a diagram of the nitrogen cycle",GENERATE_DIAGRAM
+"draw a food chain diagram",GENERATE_DIAGRAM
+"create a venn diagram for plant and animal cells",GENERATE_DIAGRAM
+"show a diagram of the respiratory system",GENERATE_DIAGRAM
+"draw a number line from zero to ten",GENERATE_DIAGRAM
+"generate a diagram of the rock cycle",GENERATE_DIAGRAM
+"show a simple network topology diagram",GENERATE_DIAGRAM
+"draw a bar chart for the given data",GENERATE_DIAGRAM
+"explain photosynthesis",EXPLAIN_CONCEPT
+"explain the human heart",EXPLAIN_CONCEPT
+"how does a bicycle work",EXPLAIN_CONCEPT
+"what is gravity",EXPLAIN_CONCEPT
+"explain the water cycle",EXPLAIN_CONCEPT
+"tell me about the solar system",EXPLAIN_CONCEPT
+"explain how electricity flows through a circuit",EXPLAIN_CONCEPT
+"describe the process of mitosis",EXPLAIN_CONCEPT
+"how do plants make food",EXPLAIN_CONCEPT
+"explain the theory of relativity",EXPLAIN_CONCEPT
+"what is machine learning",EXPLAIN_CONCEPT
+"explain the structure of an atom",EXPLAIN_CONCEPT
+"how does the human brain work",EXPLAIN_CONCEPT
+"describe the nitrogen cycle",EXPLAIN_CONCEPT
+"explain the concept of supply and demand",EXPLAIN_CONCEPT
+"what causes earthquakes",EXPLAIN_CONCEPT
+"explain how the internet works",EXPLAIN_CONCEPT
+"describe the life cycle of a butterfly",EXPLAIN_CONCEPT
+"explain newtons first law",EXPLAIN_CONCEPT
+"what is the pythagorean theorem",EXPLAIN_CONCEPT
+"explain the difference between weather and climate",EXPLAIN_CONCEPT
+"how does a vaccine work",EXPLAIN_CONCEPT
+"describe the water purification process",EXPLAIN_CONCEPT
+"explain the rock cycle",EXPLAIN_CONCEPT
+"what is artificial intelligence",EXPLAIN_CONCEPT
+"show area of square",SHOW_FORMULA
+"what is the formula for the area of a circle",SHOW_FORMULA
+"display the pythagorean theorem",SHOW_FORMULA
+"show the quadratic formula",SHOW_FORMULA
+"what is the formula for the volume of a cylinder",SHOW_FORMULA
+"show the formula for the area of a triangle",SHOW_FORMULA
+"display the equation for newtons second law",SHOW_FORMULA
+"show the formula for the circumference of a circle",SHOW_FORMULA
+"what is the formula for speed",SHOW_FORMULA
+"show the formula for density",SHOW_FORMULA
+"display the ideal gas equation",SHOW_FORMULA
+"show the formula for the area of a rectangle",SHOW_FORMULA
+"what is the equation for linear motion",SHOW_FORMULA
+"show the formula for kinetic energy",SHOW_FORMULA
+"display the formula for potential energy",SHOW_FORMULA
+"show the formula for the surface area of a sphere",SHOW_FORMULA
+"what is the formula for the volume of a cone",SHOW_FORMULA
+"show the compound interest formula",SHOW_FORMULA
+"display the simple interest formula",SHOW_FORMULA
+"show the formula for the area of a trapezium",SHOW_FORMULA
+"what is the formula for the perimeter of a rectangle",SHOW_FORMULA
+"show the equation of a straight line",SHOW_FORMULA
+"display the formula for force",SHOW_FORMULA
+"show the formula for work done",SHOW_FORMULA
+"what is the formula for ohms law",SHOW_FORMULA
+"compare square and rectangle",COMPARE_CONCEPTS
+"difference between mitosis and meiosis",COMPARE_CONCEPTS
+"compare plant and animal cells",COMPARE_CONCEPTS
+"compare renewable and non renewable energy",COMPARE_CONCEPTS
+"difference between weather and climate",COMPARE_CONCEPTS
+"compare acids and bases",COMPARE_CONCEPTS
+"compare evaporation and condensation",COMPARE_CONCEPTS
+"difference between mass and weight",COMPARE_CONCEPTS
+"compare dna and rna",COMPARE_CONCEPTS
+"compare a star and a planet",COMPARE_CONCEPTS
+"difference between hardware and software",COMPARE_CONCEPTS
+"compare a food chain and a food web",COMPARE_CONCEPTS
+"compare solids liquids and gases",COMPARE_CONCEPTS
+"difference between a virus and a bacterium",COMPARE_CONCEPTS
+"compare photosynthesis and respiration",COMPARE_CONCEPTS
+"compare a series circuit and a parallel circuit",COMPARE_CONCEPTS
+"difference between speed and velocity",COMPARE_CONCEPTS
+"compare convex and concave lenses",COMPARE_CONCEPTS
+"compare arteries and veins",COMPARE_CONCEPTS
+"difference between data and information",COMPARE_CONCEPTS
+"compare a lan and a wan",COMPARE_CONCEPTS
+"compare democracy and monarchy",COMPARE_CONCEPTS
+"difference between physical and chemical changes",COMPARE_CONCEPTS
+"compare a square pyramid and a triangular prism",COMPARE_CONCEPTS
+"compare an element and a compound",COMPARE_CONCEPTS
+"show human heart",RETRIEVE_IMAGE
+"find a picture of the sun",RETRIEVE_IMAGE
+"show the eiffel tower",RETRIEVE_IMAGE
+"get an image of the human brain",RETRIEVE_IMAGE
+"show me a picture of the earth",RETRIEVE_IMAGE
+"find an image of a red blood cell",RETRIEVE_IMAGE
+"show a photo of the taj mahal",RETRIEVE_IMAGE
+"retrieve an image of a butterfly",RETRIEVE_IMAGE
+"show me the great wall of china",RETRIEVE_IMAGE
+"find a picture of a lion",RETRIEVE_IMAGE
+"show an image of the solar system",RETRIEVE_IMAGE
+"get a photo of the moon",RETRIEVE_IMAGE
+"show me a picture of a plant cell",RETRIEVE_IMAGE
+"find an image of the human skeleton",RETRIEVE_IMAGE
+"show a photograph of mount everest",RETRIEVE_IMAGE
+"retrieve a picture of the amazon rainforest",RETRIEVE_IMAGE
+"show me a picture of a tornado",RETRIEVE_IMAGE
+"find an image of a laptop",RETRIEVE_IMAGE
+"show a photo of the statue of liberty",RETRIEVE_IMAGE
+"get an image of the human eye",RETRIEVE_IMAGE
+"show a picture of a voltaic cell",RETRIEVE_IMAGE
+"find a photo of a satellite",RETRIEVE_IMAGE
+"show me an image of a volcano",RETRIEVE_IMAGE
+"retrieve a picture of a penguin",RETRIEVE_IMAGE
+"find an image of the periodic table",RETRIEVE_IMAGE
+"add labels",ADD_ANNOTATION
+"label the parts of the heart",ADD_ANNOTATION
+"add arrows to the diagram",ADD_ANNOTATION
+"annotate the brain",ADD_ANNOTATION
+"add the frontal lobe label",ADD_ANNOTATION
+"label the sides of the square",ADD_ANNOTATION
+"add a title to the diagram",ADD_ANNOTATION
+"add sunlight and oxygen labels",ADD_ANNOTATION
+"label the stages of mitosis",ADD_ANNOTATION
+"add the formula to the diagram",ADD_ANNOTATION
+"annotate the water cycle",ADD_ANNOTATION
+"add labels for the plant cell organelles",ADD_ANNOTATION
+"put a caption under the image",ADD_ANNOTATION
+"label the parts of the atom",ADD_ANNOTATION
+"add a note to the diagram",ADD_ANNOTATION
+"add the axis labels to the graph",ADD_ANNOTATION
+"label the angles of the triangle",ADD_ANNOTATION
+"add the unit to the formula",ADD_ANNOTATION
+"add the names of the planets",ADD_ANNOTATION
+"label the layers of the earth",ADD_ANNOTATION
+"add a legend to the chart",ADD_ANNOTATION
+"annotate the circuit with voltage and current",ADD_ANNOTATION
+"label the parts of the flower",ADD_ANNOTATION
+"add a heading to the whiteboard",ADD_ANNOTATION
+"add arrows showing the direction of flow",ADD_ANNOTATION
+"remove the previous diagram",REMOVE_VISUAL
+"delete this visual",REMOVE_VISUAL
+"remove the image from the canvas",REMOVE_VISUAL
+"remove the labels",REMOVE_VISUAL
+"clear the diagram",REMOVE_VISUAL
+"delete the selected object",REMOVE_VISUAL
+"remove the last visual",REMOVE_VISUAL
+"take the picture off the whiteboard",REMOVE_VISUAL
+"remove the chart",REMOVE_VISUAL
+"delete the heart diagram",REMOVE_VISUAL
+"remove the overlay",REMOVE_VISUAL
+"get rid of this diagram",REMOVE_VISUAL
+"remove the square from the board",REMOVE_VISUAL
+"delete the annotation",REMOVE_VISUAL
+"remove the current image",REMOVE_VISUAL
+"erase the drawing",REMOVE_VISUAL
+"remove the graph",REMOVE_VISUAL
+"delete the last result",REMOVE_VISUAL
+"remove the formula from the canvas",REMOVE_VISUAL
+"take down the diagram",REMOVE_VISUAL
+"move the diagram to the right",MODIFY_VISUAL
+"make it bigger",MODIFY_VISUAL
+"rotate the square",MODIFY_VISUAL
+"change the color to blue",MODIFY_VISUAL
+"resize the image",MODIFY_VISUAL
+"move the visual to the left",MODIFY_VISUAL
+"make the diagram smaller",MODIFY_VISUAL
+"rotate the image ninety degrees",MODIFY_VISUAL
+"change the text color to red",MODIFY_VISUAL
+"move the heart to the center",MODIFY_VISUAL
+"zoom in on the diagram",MODIFY_VISUAL
+"move the chart down",MODIFY_VISUAL
+"make the square larger",MODIFY_VISUAL
+"change the background to white",MODIFY_VISUAL
+"flip the image horizontally",MODIFY_VISUAL
+"move the formula to the top",MODIFY_VISUAL
+"increase the size of the labels",MODIFY_VISUAL
+"rotate the triangle",MODIFY_VISUAL
+"move the overlay to the bottom right",MODIFY_VISUAL
+"change the label font size",MODIFY_VISUAL
+"align the diagram to the left",MODIFY_VISUAL
+"move the square up",MODIFY_VISUAL
+"make the image transparent",MODIFY_VISUAL
+"resize the diagram to fit the screen",MODIFY_VISUAL
+"change the outline color to green",MODIFY_VISUAL
+"clear the canvas",CLEAR_CANVAS
+"clear the whiteboard",CLEAR_CANVAS
+"remove everything",CLEAR_CANVAS
+"start over",CLEAR_CANVAS
+"wipe the board",CLEAR_CANVAS
+"empty the canvas",CLEAR_CANVAS
+"clear all visuals",CLEAR_CANVAS
+"delete all objects",CLEAR_CANVAS
+"reset the whiteboard",CLEAR_CANVAS
+"clear the screen",CLEAR_CANVAS
+"remove all diagrams",CLEAR_CANVAS
+"clean the canvas",CLEAR_CANVAS
+"erase everything on the board",CLEAR_CANVAS
+"clear the whole page",CLEAR_CANVAS
+"start with a blank canvas",CLEAR_CANVAS
+"remove all images and text",CLEAR_CANVAS
+"clear the teaching board",CLEAR_CANVAS
+"delete everything from the canvas",CLEAR_CANVAS
+"reset the page",CLEAR_CANVAS
+"wipe everything clean",CLEAR_CANVAS
+"add the names of the heart chambers",ADD_ANNOTATION
+"put labels on the diagram",ADD_ANNOTATION
+"show labels for the parts of the eye",ADD_ANNOTATION
+"add a caption to the photo",ADD_ANNOTATION
+"label the x and y axes",ADD_ANNOTATION
+"add arrows to show blood flow",ADD_ANNOTATION
+"annotate the diagram with the formula",ADD_ANNOTATION
+"add the title photosynthesis",ADD_ANNOTATION
+"label the parts of the digestive system",ADD_ANNOTATION
+"add a note about the function",ADD_ANNOTATION
+"clear everything on the board",CLEAR_CANVAS
+"remove all the drawings",CLEAR_CANVAS
+"clean up the whiteboard",CLEAR_CANVAS
+"erase the canvas completely",CLEAR_CANVAS
+"delete all the visuals",CLEAR_CANVAS
+"clear the board and start fresh",CLEAR_CANVAS
+"wipe the canvas",CLEAR_CANVAS
+"empty the whiteboard",CLEAR_CANVAS
+"remove all the objects",CLEAR_CANVAS
+"clear the entire canvas",CLEAR_CANVAS
+"what is the difference between a square and a rectangle",COMPARE_CONCEPTS
+"compare a plant cell with an animal cell",COMPARE_CONCEPTS
+"how are mitosis and meiosis different",COMPARE_CONCEPTS
+"compare a series and parallel circuit",COMPARE_CONCEPTS
+"what is the difference between speed and velocity",COMPARE_CONCEPTS
+"compare renewable energy with fossil fuels",COMPARE_CONCEPTS
+"compare a food chain with a food web",COMPARE_CONCEPTS
+"contrast acids and bases",COMPARE_CONCEPTS
+"compare the structure of dna and rna",COMPARE_CONCEPTS
+"compare a star with a planet",COMPARE_CONCEPTS
+"why do plants need sunlight",EXPLAIN_CONCEPT
+"how does the digestive system work",EXPLAIN_CONCEPT
+"explain how a rainbow forms",EXPLAIN_CONCEPT
+"what is the function of the heart",EXPLAIN_CONCEPT
+"describe how sound travels",EXPLAIN_CONCEPT
+"explain why the sky is blue",EXPLAIN_CONCEPT
+"how does an electric motor work",EXPLAIN_CONCEPT
+"explain the process of evaporation",EXPLAIN_CONCEPT
+"what is the role of chlorophyll",EXPLAIN_CONCEPT
+"describe the water cycle in nature",EXPLAIN_CONCEPT
+"draw a labelled square",GENERATE_DIAGRAM
+"make a diagram of the human heart",GENERATE_DIAGRAM
+"create a simple circuit diagram",GENERATE_DIAGRAM
+"show a diagram of the brain",GENERATE_DIAGRAM
+"draw a flowchart of the water cycle",GENERATE_DIAGRAM
+"generate a graph of a straight line",GENERATE_DIAGRAM
+"create a labelled diagram of a plant cell",GENERATE_DIAGRAM
+"draw the solar system",GENERATE_DIAGRAM
+"show me a diagram of photosynthesis",GENERATE_DIAGRAM
+"make a chart comparing the planets",GENERATE_DIAGRAM
+"move the diagram to the left side",MODIFY_VISUAL
+"make the image larger",MODIFY_VISUAL
+"rotate the diagram by 90 degrees",MODIFY_VISUAL
+"change the fill color of the square",MODIFY_VISUAL
+"move the visual to the top",MODIFY_VISUAL
+"shrink the image",MODIFY_VISUAL
+"resize the whiteboard visual",MODIFY_VISUAL
+"flip the diagram vertically",MODIFY_VISUAL
+"change the text size",MODIFY_VISUAL
+"move the diagram to the bottom",MODIFY_VISUAL
+"remove the diagram from the screen",REMOVE_VISUAL
+"delete the current visual",REMOVE_VISUAL
+"erase the last diagram",REMOVE_VISUAL
+"take the image off the canvas",REMOVE_VISUAL
+"remove the selected visual",REMOVE_VISUAL
+"delete the drawing",REMOVE_VISUAL
+"remove the visual from the whiteboard",REMOVE_VISUAL
+"get rid of the chart",REMOVE_VISUAL
+"remove the formula",REMOVE_VISUAL
+"delete the picture",REMOVE_VISUAL
+"show me a picture of the human heart",RETRIEVE_IMAGE
+"find an image of the solar system",RETRIEVE_IMAGE
+"show a photo of the eiffel tower",RETRIEVE_IMAGE
+"retrieve an image of a plant cell",RETRIEVE_IMAGE
+"find a picture of the human brain",RETRIEVE_IMAGE
+"show me an image of the earth",RETRIEVE_IMAGE
+"get a picture of the sun",RETRIEVE_IMAGE
+"find a photo of the moon",RETRIEVE_IMAGE
+"show a picture of the great wall of china",RETRIEVE_IMAGE
+"retrieve an image of the taj mahal",RETRIEVE_IMAGE
+"show the formula for the area of a square",SHOW_FORMULA
+"what is the formula for the area of a rectangle",SHOW_FORMULA
+"display the formula for the volume of a sphere",SHOW_FORMULA
+"show the equation for density",SHOW_FORMULA
+"what is the formula for potential energy",SHOW_FORMULA
+"show the formula for the circumference of a circle",SHOW_FORMULA
+"display the formula for ohms law",SHOW_FORMULA
+"show the equation for speed",SHOW_FORMULA
+"what is the formula for the area of a triangle",SHOW_FORMULA
+"show the formula for force",SHOW_FORMULA
