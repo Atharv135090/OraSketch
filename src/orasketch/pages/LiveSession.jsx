@@ -52,21 +52,24 @@ function normalizeViewMode(value) {
 }
 
 const LOCAL_INTENTS = {
-  show3d: 'SHOW_3D_MODEL',
-  modelRotate: 'MODIFY_3D_MODEL',
-  modelZoom: 'MODIFY_3D_MODEL',
-  modelReset: 'MODIFY_3D_MODEL',
-  modelAutoRotate: 'MODIFY_3D_MODEL',
-  camera: 'SWITCH_DISPLAY',
-  whiteboard: 'SWITCH_DISPLAY',
+  show3d: 'GENERATE_3D_MODEL',
+  modelRotate: 'ROTATE_VISUAL',
+  modelZoom: 'MODIFY_VISUAL',
+  modelReset: 'MODIFY_VISUAL',
+  modelAutoRotate: 'MODIFY_VISUAL',
+  camera: 'SWITCH_DISPLAY_MODE',
+  whiteboard: 'SWITCH_DISPLAY_MODE',
   hide: 'HIDE_VISUAL',
   show: 'SHOW_VISUAL',
   remove: 'REMOVE_VISUAL',
   clear: 'CLEAR_CANVAS',
   reset: 'MODIFY_VISUAL',
-  resize: 'MODIFY_VISUAL',
-  move: 'MODIFY_VISUAL',
-  rotate: 'MODIFY_VISUAL',
+  resize: 'RESIZE_VISUAL',
+  move: 'MOVE_VISUAL',
+  rotate: 'ROTATE_VISUAL',
+  startCamera: 'START_CAMERA',
+  stopCamera: 'STOP_CAMERA',
+  share: 'SHARE_SESSION',
 }
 
 const LOCAL_EXPLANATIONS = {
@@ -85,6 +88,9 @@ const LOCAL_EXPLANATIONS = {
   resize: 'Resizing the current teaching visual.',
   move: 'Moving the current teaching visual.',
   rotate: 'Rotating the current teaching visual.',
+  startCamera: 'Starting the live camera.',
+  stopCamera: 'Stopping the live camera.',
+  share: 'Creating a QR code for the live student session.',
 }
 
 function localCommandResult(local, text, displayMode) {
@@ -128,6 +134,7 @@ export default function LiveSession() {
   const runCommandRef = useRef(null)
   const changeViewModeRef = useRef(null)
   const executeLocalCommandRef = useRef(null)
+  const openShareDialogRef = useRef(null)
   const pendingJSONRef = useRef(null)
   const statusTimerRef = useRef(null)
   const boardChangeTimerRef = useRef(null)
@@ -204,7 +211,6 @@ export default function LiveSession() {
 
     const sharedVisual = serializeVisual(currentVisual)
     const sharedOverlayVisual = serializeVisual(overlayVisual)
-    const cameraFocus = viewMode === 'camera' || viewMode === 'fullscreen'
 
     return {
       version: 1,
@@ -216,13 +222,23 @@ export default function LiveSession() {
         boardSnapshot && boardSnapshot.length <= 180_000
           ? { json: boardSnapshot }
           : null,
-      overlay:
-        displayMode === 'CAMERA_OVERLAY' || cameraFocus
+      // Publish the overlay frame/visual even in whiteboard mode so students
+      // keep the exact position, scale, rotation and visibility when the
+      // teacher switches back to camera overlay. The viewer decides whether
+      // the overlay is drawn based on the shared displayMode.
+      overlay: sharedOverlayVisual
+        ? {
+            frame: overlayFrame,
+            hidden: Boolean(overlayFrame?.hidden),
+            visible: true,
+            visual: sharedOverlayVisual,
+          }
+        : overlayFrame
           ? {
               frame: overlayFrame,
               hidden: Boolean(overlayFrame?.hidden),
-              visible: Boolean(overlayVisual),
-              visual: sharedOverlayVisual,
+              visible: false,
+              visual: null,
             }
           : null,
       model: currentVisual?.type === '3d' ? modelState : null,
@@ -863,6 +879,21 @@ export default function LiveSession() {
           overlay?.toggleAutoRotate()
           flashStatus('3D rotation updated')
           return
+        case 'startCamera':
+          setCameraOn(true)
+          if (viewModeRef.current === 'whiteboard') {
+            await changeViewModeRef.current?.('camera')
+          }
+          flashStatus('Starting the live camera')
+          return
+        case 'stopCamera':
+          setCameraOn(false)
+          flashStatus('Live camera stopped')
+          return
+        case 'share':
+          openShareDialogRef.current?.()
+          flashStatus('Preparing the student QR code')
+          return
         case 'hide':
           overlay?.hide()
           boardRef.current?.setActiveVisible(false)
@@ -984,6 +1015,7 @@ export default function LiveSession() {
       setShareBusy(false)
     }
   }, [share])
+  openShareDialogRef.current = openShareDialog
 
   const stopSharing = useCallback(() => {
     endShareConnection()

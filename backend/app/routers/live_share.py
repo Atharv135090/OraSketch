@@ -46,6 +46,72 @@ def network_info() -> dict[str, Any]:
     }
 
 
+DEFAULT_STUN_URLS = [
+    "stun:stun.l.google.com:19302",
+    "stun:stun1.l.google.com:19302",
+    "stun:stun.cloudflare.com:3478",
+]
+
+
+def _env_list(*names: str) -> list[str]:
+    for name in names:
+        raw = os.getenv(name, "").strip()
+        if not raw:
+            continue
+        return [item.strip() for item in raw.split(",") if item.strip()]
+    return []
+
+
+def _ice_servers() -> list[dict[str, Any]]:
+    """Return browser-safe ICE servers.
+
+    Prefer a complete ``ORASKETCH_ICE_SERVERS`` JSON array. Otherwise build a
+    STUN list and append the TURN relay configured through the discrete
+    ``ORASKETCH_TURN_*`` variables. TURN credentials are intentionally public
+    to the session peers (they are required by WebRTC), but they are never
+    written to logs.
+    """
+    raw = os.getenv("ORASKETCH_ICE_SERVERS", "").strip()
+    if raw:
+        try:
+            parsed = json.loads(raw)
+            if isinstance(parsed, list):
+                servers = [
+                    item
+                    for item in parsed
+                    if isinstance(item, dict) and item.get("urls")
+                ]
+                if servers:
+                    return servers
+        except json.JSONDecodeError:
+            pass
+
+    servers: list[dict[str, Any]] = [{"urls": DEFAULT_STUN_URLS}]
+    turn_urls = _env_list("ORASKETCH_TURN_URLS", "ORASKETCH_TURN_URL")
+    if turn_urls:
+        turn: dict[str, Any] = {"urls": turn_urls}
+        username = os.getenv("ORASKETCH_TURN_USERNAME", "").strip()
+        credential = os.getenv("ORASKETCH_TURN_CREDENTIAL", "").strip()
+        if username:
+            turn["username"] = username
+        if credential:
+            turn["credential"] = credential
+        servers.append(turn)
+    return servers
+
+
+@router.get("/share/ice")
+def ice_config() -> dict[str, Any]:
+    servers = _ice_servers()
+    has_turn = any(
+        any(str(url).startswith(("turn:", "turns:")) for url in server.get("urls", []))
+        if isinstance(server.get("urls"), list)
+        else str(server.get("urls", "")).startswith(("turn:", "turns:"))
+        for server in servers
+    )
+    return {"iceServers": servers, "turnConfigured": has_turn}
+
+
 async def live_session_websocket(
     websocket: WebSocket,
     token: str,

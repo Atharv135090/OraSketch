@@ -3762,6 +3762,22 @@
   inset: 0;
 }
 
+.os-viewer-model-frame {
+  position: absolute;
+  inset: 4%;
+  display: grid;
+  place-items: center;
+  min-width: 0;
+  min-height: 0;
+}
+
+.os-viewer-model-frame .os-3d-visual {
+  width: 100%;
+  height: 100%;
+  max-width: 560px;
+  max-height: 100%;
+}
+
 .os-viewer-3d .os-3d-toolbar {
   left: 10px;
   bottom: 10px;
@@ -3991,6 +4007,27 @@
   line-height: 1.5;
 }
 
+.os-viewer-camera-waiting > span.os-viewer-camera-diagnostic {
+  margin-top: 2px;
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: rgba(148, 163, 184, 0.12);
+  color: rgba(203, 213, 225, 0.72);
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 10px;
+  letter-spacing: 0.01em;
+}
+
+.os-viewer-camera-placeholder .os-viewer-camera-diagnostic {
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: rgba(148, 163, 184, 0.12);
+  color: rgba(203, 213, 225, 0.72);
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 10px;
+  letter-spacing: 0.01em;
+}
+
 .os-viewer-camera-waiting .os-btn {
   margin-top: 4px;
   pointer-events: auto;
@@ -4047,6 +4084,14 @@
   position: absolute;
   inset: 4%;
   z-index: 2;
+}
+
+.os-viewer-camera-3d.is-framed {
+  inset: auto;
+}
+
+.os-viewer-camera-3d .os-viewer-model-frame {
+  inset: 2%;
 }
 
 .os-viewer-camera-3d .os-3d-visual {
@@ -4665,8 +4710,8 @@
   }
 
   .os-viewer-header {
-    padding-left: 14px;
-    padding-right: 14px;
+    padding: 9px 14px;
+    padding-top: max(9px, env(safe-area-inset-top));
   }
 
   .os-viewer-readonly {
@@ -4674,20 +4719,43 @@
   }
 
   .os-viewer-main {
-    padding: 16px 14px 10px;
-    gap: 11px;
+    padding: 12px 12px 8px;
+    gap: 9px;
+  }
+
+  .os-viewer-topic h1 {
+    margin-top: 2px;
+    font-size: clamp(20px, 5.2vw, 27px);
+  }
+
+  .os-viewer-topic p {
+    margin-top: 3px;
   }
 
   .os-viewer-stage {
     aspect-ratio: auto;
-    height: min(56vh, 500px);
+    height: min(60dvh, 520px);
     min-height: 300px;
     max-height: none;
     border-radius: 13px;
   }
 
+  .os-viewer-page .os-viewer-stage-camera,
+  .os-viewer-page .os-viewer-stage-whiteboard {
+    height: min(66dvh, 620px);
+    min-height: 330px;
+  }
+
+  .os-viewer-split .os-viewer-stage-camera {
+    height: min(46dvh, 460px);
+  }
+
   .os-viewer-3d .os-3d-hint {
     display: none;
+  }
+
+  .os-viewer-caption {
+    font-size: 10.5px;
   }
 
   .os-viewer-caption-meta {
@@ -4695,9 +4763,7 @@
   }
 
   .os-viewer-footer {
-    padding-left: 14px;
-    padding-right: 14px;
-    font-size: 9.5px;
+    display: none;
   }
 }
 

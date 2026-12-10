@@ -6,8 +6,11 @@ const MOVE_VERB = /\b(move|shift|place|position|push|drag|bring|put|nudge)\b/
 function anyModelMention(value) {
   if (/\bheart\b|\bcardiac\b/.test(value)) return 'heart'
   if (/\bbrain\b|\bcerebrum\b|\bcerebellum\b/.test(value)) return 'brain'
+  if (/\bskeleton\b|\bskeletal\b/.test(value)) return 'skeleton'
   if (/\bsolar\b|\bplanets?\b|\borbits?\b/.test(value)) return 'solar'
-  if (/\bcube\b/.test(value)) return 'cube'
+  if (/\bcube\b|\bcuboid\b/.test(value)) return 'cube'
+  if (/\bcar\b|\bautomobile\b|\bvehicle\b|\bsedan\b/.test(value)) return 'car'
+  if (/\bpen\b|\bballpoint\b/.test(value)) return 'pen'
   return null
 }
 
@@ -77,6 +80,27 @@ export function resolveLocalCommand(text, context = {}) {
 
   if (model) {
     return { kind: 'show3d', model }
+  }
+
+  if (
+    /\b(start|turn on|open|enable|switch on)\b.*\bcamera\b/.test(value) ||
+    /\bcamera on\b/.test(value)
+  ) {
+    return { kind: 'startCamera' }
+  }
+
+  if (
+    /\b(stop|turn off|close|disable|switch off)\b.*\bcamera\b/.test(value) ||
+    /\bcamera off\b/.test(value)
+  ) {
+    return { kind: 'stopCamera' }
+  }
+
+  if (
+    /\b(share|qr|pair)\b/.test(value) &&
+    /\b(session|class|screen|link|code|qr|students?)\b/.test(value)
+  ) {
+    return { kind: 'share' }
   }
 
   const destinationCamera = /\b(camera|overlay|camera overlay)\b/.test(value)

@@ -46,7 +46,36 @@ function cameraLabel(cameraStatus, mediaState, live, playbackState) {
   return 'Connecting camera…'
 }
 
-function VisualContent({ visual, className = '' }) {
+function parseBoardDocument(json) {
+  if (!json) return null
+  try {
+    const document = typeof json === 'string' ? JSON.parse(json) : json
+    if (!document || typeof document !== 'object') return null
+    const objects = Array.isArray(document.objects) ? document.objects : []
+    return {
+      document,
+      objectCount: objects.length,
+      hasContent: objects.some((object) => object && object.visible !== false),
+    }
+  } catch {
+    return null
+  }
+}
+
+function frameStyleFor(frame) {
+  if (!frame) return undefined
+  const width = clamp(frame.width, 0.16, 1)
+  const height = clamp(frame.height, 0.12, 1)
+  return {
+    left: `${clamp(frame.x, 0, Math.max(0, 1 - width)) * 100}%`,
+    top: `${clamp(frame.y, 0, Math.max(0, 1 - height)) * 100}%`,
+    width: `${width * 100}%`,
+    height: `${height * 100}%`,
+    transform: `rotate(${frame.rotation || 0}deg)`,
+  }
+}
+
+function VisualContent({ visual, modelState, className = '' }) {
   if (!visual) return null
   if (visual.type === 'svg') {
     return (
@@ -67,6 +96,22 @@ function VisualContent({ visual, className = '' }) {
       </div>
     )
   }
+  if (visual.type === '3d') {
+    return (
+      <div className={`os-viewer-3d ${className}`}>
+        <div className="os-viewer-model-frame">
+          <ThreeDVisual
+            key={visual.id || visual.model || 'shared-model'}
+            model={visual.model || 'cube'}
+            initialAutoRotate={Boolean(modelState?.autoRotate)}
+            lightIntensity={modelState?.lightIntensity}
+            viewRotation={modelState?.rotation}
+            viewCamera={modelState?.camera}
+          />
+        </div>
+      </div>
+    )
+  }
   return null
 }
 
@@ -75,19 +120,19 @@ function VisualContent({ visual, className = '' }) {
  * static canvas so students cannot edit it, while line work stays sharp at
  * every screen size.
  */
-function WhiteboardSnapshot({ json }) {
+function WhiteboardSnapshot({ document, onStatus }) {
   const canvasRef = useRef(null)
   const [failed, setFailed] = useState(false)
 
   useEffect(() => {
     const element = canvasRef.current
-    if (!element || !json) return undefined
+    if (!element || !document) return undefined
     let disposed = false
     let canvas = null
 
     const load = async () => {
       try {
-        const parsed = JSON.parse(json)
+        const parsed = document
         const width = clamp(Number(parsed.width) || 1280, 320, 4096)
         const height = clamp(Number(parsed.height) || 720, 240, 4096)
         canvas = new fabric.StaticCanvas(element, {
@@ -151,8 +196,12 @@ function WhiteboardSnapshot({ json }) {
 
         canvas.renderAll()
         setFailed(false)
+        onStatus?.('ready')
       } catch {
-        if (!disposed) setFailed(true)
+        if (!disposed) {
+          setFailed(true)
+          onStatus?.('error')
+        }
       }
     }
 
@@ -166,7 +215,7 @@ function WhiteboardSnapshot({ json }) {
         // Already disposed.
       }
     }
-  }, [json])
+  }, [document, onStatus])
 
   if (failed) return null
   return (
@@ -367,6 +416,8 @@ function CameraFeed({
   mediaState,
   peerState,
   iceState,
+  iceGatheringState,
+  iceDiagnostics,
   onRetryMedia,
   className = '',
   showBadge = true,
@@ -387,6 +438,14 @@ function CameraFeed({
     live,
     playback.state,
   )
+  const diagnostics = iceDiagnostics || {}
+  const candidateSummary = (counts) =>
+    Object.entries(counts || {})
+      .map(([type, count]) => `${type}×${count}`)
+      .join(', ') || 'none'
+  const inbound = diagnostics.inbound
+  const pair = diagnostics.selectedPair
+  const track = diagnostics.track
 
   useEffect(() => {
     if (!hasStream || live || blocked) {
@@ -424,6 +483,18 @@ function CameraFeed({
               ? 'The teacher can still share the whiteboard and diagrams.'
               : 'The teacher’s camera will appear here automatically.'}
           </span>
+          {!off && (
+            <span className="os-viewer-camera-diagnostic">
+              Peer {peerState || 'new'} · ICE {iceState || 'new'} · Gather{' '}
+              {iceGatheringState || 'new'}
+            </span>
+          )}
+          {!off && (
+            <span className="os-viewer-camera-diagnostic">
+              L {candidateSummary(diagnostics.localCandidates)} · R{' '}
+              {candidateSummary(diagnostics.remoteCandidates)}
+            </span>
+          )}
         </div>
       )}
 
@@ -460,6 +531,26 @@ function CameraFeed({
               </span>
             </>
           )}
+          {!live && (
+            <span className="os-viewer-camera-diagnostic">
+              Peer {peerState || 'new'} · ICE {iceState || 'new'}/{iceGatheringState || 'new'} ·
+              Pair{' '}
+              {pair
+                ? `${pair.state} ${pair.local || '?'}→${pair.remote || '?'}`
+                : 'none'}
+            </span>
+          )}
+          {!live && (
+            <span className="os-viewer-camera-diagnostic">
+              L {candidateSummary(diagnostics.localCandidates)} · R{' '}
+              {candidateSummary(diagnostics.remoteCandidates)} · RTP{' '}
+              {inbound?.frames ?? 0}f {Math.round((inbound?.bytes || 0) / 1024)}KB{' '}
+              {inbound?.packets ?? 0}p · Track{' '}
+              {track
+                ? `${track.readyState}${track.muted ? '/muted' : ''}`
+                : 'none'}
+            </span>
+          )}
           {(failed || stalled || mediaState === 'failed') && onRetryMedia && (
             <button
               type="button"
@@ -475,7 +566,7 @@ function CameraFeed({
       {showBadge && (
         <span
           className={`os-viewer-camera-badge ${live ? 'is-live' : ''}`}
-          title={`connection=${peerState || 'new'}, ice=${iceState || 'new'}, video=${playback.state}`}
+          title={`connection=${peerState || 'new'}, ice=${iceState || 'new'}, gathering=${iceGatheringState || 'new'}, video=${playback.state}`}
         >
           {live ? <Video size={12} /> : <CameraOff size={12} />}
           {label}
@@ -496,6 +587,8 @@ export default function SharedSessionViewer() {
     mediaState,
     peerState,
     iceState,
+    iceGatheringState,
+    iceDiagnostics,
     reconnect,
     reconnectMedia,
   } = useSharedSession(token)
@@ -510,7 +603,6 @@ export default function SharedSessionViewer() {
     Boolean(overlayVisual) &&
     overlay.visible !== false
   const boardJSON = state?.whiteboard?.json || ''
-  const is3D = visual?.type === '3d'
   const teacherView = state?.viewMode || 'camera'
   const displayMode = state?.displayMode || 'WHITEBOARD'
 
@@ -524,26 +616,53 @@ export default function SharedSessionViewer() {
         : 'whiteboard'
 
   const overlayFrame = overlay?.frame
-  const frameStyle = useMemo(() => {
-    if (!overlayFrame) return undefined
-    return {
-      left: `${clamp(overlayFrame.x, 0, 0.98) * 100}%`,
-      top: `${clamp(overlayFrame.y, 0, 0.98) * 100}%`,
-      width: `${clamp(overlayFrame.width, 0.16, 1) * 100}%`,
-      height: `${clamp(overlayFrame.height, 0.12, 1) * 100}%`,
-      transform: `rotate(${overlayFrame.rotation || 0}deg)`,
-    }
-  }, [overlayFrame])
+  const frameStyle = useMemo(() => frameStyleFor(overlayFrame), [overlayFrame])
+
+  const board = useMemo(() => parseBoardDocument(boardJSON), [boardJSON])
+  const [failedBoard, setFailedBoard] = useState(null)
+
+  const handleBoardStatus = useCallback(
+    (next) => {
+      if (next === 'ready') setFailedBoard(null)
+      if (next === 'error') setFailedBoard(board?.document || null)
+    },
+    [board?.document],
+  )
+
+  const boardRenderFailed =
+    Boolean(board?.document) && failedBoard === board?.document
+
+  const boardHasContent = Boolean(board?.hasContent) && !boardRenderFailed
+  const cameraOverlayVisual = overlayVisible
+    ? overlayVisual
+    : displayMode === 'CAMERA_OVERLAY' &&
+        overlay?.hidden !== true &&
+        overlay?.visible !== false
+      ? visual
+      : null
+  const cameraOverlayIs3D = cameraOverlayVisual?.type === '3d'
 
   const label = statusLabel(status, teacherConnected)
   const connected = status === 'connected'
   const waiting = connected && !teacherConnected
   const endedOrInvalid = status === 'invalid' || status === 'error' || status === 'ended'
-  const boardContent = boardJSON ? (
-    <WhiteboardSnapshot json={boardJSON} />
-  ) : visual ? (
-    <VisualContent visual={visual} className="is-board" />
+  const visualBoardContent = visual ? (
+    <VisualContent
+      visual={visual}
+      modelState={state?.model}
+      className="is-board"
+    />
   ) : null
+  const boardContent = boardHasContent ? (
+    <WhiteboardSnapshot document={board.document} onStatus={handleBoardStatus} />
+  ) : (
+    visualBoardContent
+  )
+  const sharedVisualTitle =
+    visual?.title ||
+    (!overlay?.hidden ? overlayVisual?.title : '') ||
+    (boardHasContent ? 'Shared whiteboard' : '')
+  const sharedContentVisible = Boolean(boardContent || sharedVisualTitle)
 
   return (
     <div className={`os-viewer-page is-${layout}`}>
@@ -579,8 +698,8 @@ export default function SharedSessionViewer() {
           </span>
           <h1>{topic}</h1>
           <p>
-            {visual
-              ? visual.title || 'Shared teaching visual'
+            {sharedContentVisible
+              ? sharedVisualTitle || 'Shared teaching visual'
               : 'Your teacher has not shared a visual yet.'}
           </p>
         </div>
@@ -647,30 +766,44 @@ export default function SharedSessionViewer() {
                 mediaState={mediaState}
                 peerState={peerState}
                 iceState={iceState}
+                iceGatheringState={iceGatheringState}
+                iceDiagnostics={iceDiagnostics}
                 onRetryMedia={reconnectMedia}
               />
 
-              {overlayVisible && is3D && overlayVisual?.type === '3d' && (
-                <div className="os-viewer-3d os-viewer-camera-3d">
-                  <ThreeDVisual
-                    key={overlayVisual.id || overlayVisual.model || 'overlay-model'}
-                    model={overlayVisual.model || 'cube'}
-                    initialAutoRotate={Boolean(state?.model?.autoRotate)}
-                    lightIntensity={state?.model?.lightIntensity}
-                    viewRotation={state?.model?.rotation}
-                  />
+              {cameraOverlayVisual?.type === '3d' && (
+                <div
+                  className={`os-viewer-3d os-viewer-camera-3d ${
+                    frameStyle ? 'is-framed' : ''
+                  }`}
+                  style={frameStyle}
+                >
+                  <div className="os-viewer-model-frame">
+                    <ThreeDVisual
+                      key={
+                        cameraOverlayVisual.id ||
+                        cameraOverlayVisual.model ||
+                        'overlay-model'
+                      }
+                      model={cameraOverlayVisual.model || 'cube'}
+                      initialAutoRotate={Boolean(state?.model?.autoRotate)}
+                      lightIntensity={state?.model?.lightIntensity}
+                      viewRotation={state?.model?.rotation}
+                      viewCamera={state?.model?.camera}
+                    />
+                  </div>
                 </div>
               )}
 
-              {overlayVisible && overlayVisual?.type === 'svg' && (
+              {cameraOverlayVisual?.type === 'svg' && (
                 <div
                   className={`os-viewer-camera-overlay ${frameStyle ? 'is-framed' : ''}`}
                   style={frameStyle}
-                  dangerouslySetInnerHTML={{ __html: overlayVisual.svg }}
+                  dangerouslySetInnerHTML={{ __html: cameraOverlayVisual.svg }}
                 />
               )}
 
-              {overlayVisible && overlayVisual?.type === 'image' && (
+              {cameraOverlayVisual?.type === 'image' && (
                 <div
                   className={`os-viewer-camera-overlay is-image ${
                     frameStyle ? 'is-framed' : ''
@@ -678,8 +811,8 @@ export default function SharedSessionViewer() {
                   style={frameStyle}
                 >
                   <img
-                    src={imageProxyUrl(overlayVisual.url)}
-                    alt={overlayVisual.title || 'Shared overlay'}
+                    src={imageProxyUrl(cameraOverlayVisual.url)}
+                    alt={cameraOverlayVisual.title || 'Shared overlay'}
                     draggable={false}
                   />
                 </div>
@@ -700,6 +833,8 @@ export default function SharedSessionViewer() {
                   mediaState={mediaState}
                   peerState={peerState}
                   iceState={iceState}
+                  iceGatheringState={iceGatheringState}
+                  iceDiagnostics={iceDiagnostics}
                   onRetryMedia={reconnectMedia}
                 />
               </div>
@@ -741,6 +876,8 @@ export default function SharedSessionViewer() {
                   mediaState={mediaState}
                   peerState={peerState}
                   iceState={iceState}
+                  iceGatheringState={iceGatheringState}
+                  iceDiagnostics={iceDiagnostics}
                   onRetryMedia={reconnectMedia}
                   showBadge={false}
                 />
@@ -752,7 +889,7 @@ export default function SharedSessionViewer() {
         <div className="os-viewer-caption">
           <span>
             <span className={`os-status-dot ${connected ? 'live' : ''}`} />
-            {layout === 'camera' && is3D
+            {layout === 'camera' && cameraOverlayIs3D
               ? 'Drag the model to explore · Pinch or scroll to zoom'
               : layout === 'camera'
                 ? 'Live teacher camera with shared diagrams'

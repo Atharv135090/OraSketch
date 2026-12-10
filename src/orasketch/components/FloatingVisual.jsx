@@ -49,11 +49,11 @@ const FloatingVisual = forwardRef(function FloatingVisual(
     const { width: parentWidth, height: parentHeight } = measureParent()
     const width = Math.max(
       MIN_WIDTH,
-      Math.min(420, parentWidth * 0.72, parentHeight * 1.28),
+      Math.min(400, parentWidth * 0.66, parentHeight * 1.22),
     )
     const height = Math.max(
       MIN_HEIGHT,
-      Math.min(parentHeight * 0.78, width / 1.5),
+      Math.min(parentHeight * 0.7, width / 1.45),
     )
     return {
       x: 18,

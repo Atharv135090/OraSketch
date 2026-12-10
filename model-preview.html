@@ -1,0 +1,113 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <title>Model preview</title>
+    <style>
+      html, body { margin: 0; height: 100%; background: #0b1220; overflow: hidden; }
+      #app { position: fixed; inset: 0; }
+    </style>
+  </head>
+  <body>
+    <div id="app"></div>
+    <script type="module">
+      import * as THREE from '/node_modules/three/build/three.module.js'
+      import { GLTFLoader } from '/node_modules/three/examples/jsm/loaders/GLTFLoader.js'
+
+      const params = new URLSearchParams(location.search)
+      const file = params.get('model') || 'heart-mint.glb'
+
+      const scene = new THREE.Scene()
+      const camera = new THREE.PerspectiveCamera(38, innerWidth / innerHeight, 0.01, 5000)
+      const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true })
+      renderer.setPixelRatio(Math.min(devicePixelRatio, 2))
+      renderer.setSize(innerWidth, innerHeight)
+      renderer.toneMapping = THREE.ACESFilmicToneMapping
+      renderer.toneMappingExposure = 1.05
+      renderer.outputColorSpace = THREE.SRGBColorSpace
+      document.querySelector('#app').appendChild(renderer.domElement)
+
+      scene.add(new THREE.HemisphereLight(0xe0f2fe, 0x1e293b, 1.1))
+      const key = new THREE.DirectionalLight(0xfff7ed, 2.5)
+      key.position.set(3, 5, 4)
+      scene.add(key)
+      const fill = new THREE.DirectionalLight(0x93c5fd, 1.1)
+      fill.position.set(-4, -1, -2)
+      scene.add(fill)
+      const rim = new THREE.DirectionalLight(0xffffff, 1.4)
+      rim.position.set(-1, 2, -5)
+      scene.add(rim)
+
+      const holder = new THREE.Group()
+      scene.add(holder)
+      let angle = Number(params.get('angle') || 0.45)
+
+      window.__ready = false
+      window.__error = ''
+
+      new GLTFLoader().load(
+        `/models/preview/${file}`,
+        (gltf) => {
+          const model = gltf.scene
+          holder.add(model)
+          model.updateMatrixWorld(true)
+          const box = new THREE.Box3().setFromObject(model)
+          const size = box.getSize(new THREE.Vector3())
+          const center = box.getCenter(new THREE.Vector3())
+          const maxSize = Math.max(size.x, size.y, size.z)
+          const scale = 2.2 / maxSize
+          model.position.sub(center)
+          model.scale.setScalar(scale)
+          model.traverse((node) => {
+            if (!node.isMesh) return
+            node.castShadow = false
+            node.frustumCulled = false
+            const materials = Array.isArray(node.material) ? node.material : [node.material]
+            materials.forEach((material) => {
+              if (!material) return
+              material.side = THREE.DoubleSide
+              if (!material.map && material.color) {
+                material.color.offsetHSL(0, 0.02, 0.02)
+              }
+              material.needsUpdate = true
+            })
+          })
+          window.__modelSize = size.toArray()
+          window.__ready = true
+        },
+        undefined,
+        (error) => {
+          window.__error = String(error?.message || error)
+        },
+      )
+
+      const basis = new THREE.Vector3()
+      function frame() {
+        const radius = 6.2
+        const elevation = 0.28
+        camera.position.set(
+          Math.sin(angle) * radius * Math.cos(elevation),
+          Math.sin(elevation) * radius,
+          Math.cos(angle) * radius * Math.cos(elevation),
+        )
+        camera.lookAt(0, 0, 0)
+        camera.updateProjectionMatrix()
+      }
+      frame()
+      window.__setAngle = (next) => {
+        angle = Number(next)
+        frame()
+      }
+
+      addEventListener('resize', () => {
+        camera.aspect = innerWidth / innerHeight
+        camera.updateProjectionMatrix()
+        renderer.setSize(innerWidth, innerHeight)
+      })
+
+      renderer.setAnimationLoop(() => {
+        renderer.render(scene, camera)
+      })
+    </script>
+  </body>
+</html>

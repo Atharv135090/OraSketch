@@ -31,9 +31,12 @@ const browser = await chromium.launch({
 
 function watch(page, tag) {
   page.on('console', (message) => {
-    if (message.type() === 'error') {
-      const text = message.text()
-      if (!text.includes('React DevTools')) errors.push(`[${tag} console] ${text}`)
+    const text = message.text()
+    if (text.includes('[OraSketch WebRTC')) {
+      console.log(`[${tag} webrtc] ${text}`)
+    }
+    if (message.type() === 'error' && !text.includes('React DevTools')) {
+      errors.push(`[${tag} console] ${text}`)
     }
   })
   page.on('pageerror', (error) => errors.push(`[${tag} pageerror] ${error.message}`))
@@ -389,7 +392,13 @@ try {
     .waitForFunction(
       () => {
         const video = document.querySelector('.os-viewer-camera-video')
-        return video && video.videoWidth > 2 && video.videoHeight > 2
+        const feed = video?.closest('.os-viewer-camera-feed')
+        return (
+          video &&
+          video.videoWidth > 2 &&
+          video.videoHeight > 2 &&
+          feed?.dataset.videoState === 'live'
+        )
       },
       undefined,
       { timeout: 45000 },
@@ -411,6 +420,7 @@ try {
     const canvas = document.querySelector('.os-viewer-3d canvas')
     const rect = canvas?.getBoundingClientRect()
     const video = document.querySelector('.os-viewer-camera-video')
+    const feed = video?.closest('.os-viewer-camera-feed')
     return {
       topic: document.querySelector('.os-viewer-topic h1')?.textContent?.trim() || '',
       visualTitle: document.querySelector('.os-viewer-topic p')?.textContent?.trim() || '',
@@ -420,6 +430,10 @@ try {
       hasCameraVideo: Boolean(video) && video.videoWidth > 2,
       videoWidth: video?.videoWidth || 0,
       videoHeight: video?.videoHeight || 0,
+      videoState: feed?.dataset.videoState || '',
+      peerState: feed?.dataset.peerState || '',
+      iceState: feed?.dataset.iceState || '',
+      badgeText: document.querySelector('.os-viewer-camera-badge')?.textContent?.replace(/\s+/g, ' ').trim() || '',
       cameraRequests: window.__viewerCameraRequests || 0,
       canvasWidth: rect?.width || 0,
       canvasHeight: rect?.height || 0,
@@ -436,6 +450,35 @@ try {
   check(
     viewerInitial.hasCameraVideo && viewerInitial.videoWidth >= 320,
     `viewer receives the teacher camera stream (${viewerInitial.videoWidth}x${viewerInitial.videoHeight})`,
+  )
+  const advancingVideo = await viewer.evaluate(async () => {
+    const video = document.querySelector('.os-viewer-camera-video')
+    const feed = video?.closest('.os-viewer-camera-feed')
+    if (!video) return null
+    const before = video.currentTime
+    await new Promise((resolve) => setTimeout(resolve, 800))
+    return {
+      before,
+      after: video.currentTime,
+      paused: video.paused,
+      readyState: video.readyState,
+      videoState: feed?.dataset.videoState || '',
+      peerState: feed?.dataset.peerState || '',
+      iceState: feed?.dataset.iceState || '',
+    }
+  })
+  check(
+    advancingVideo &&
+      !advancingVideo.paused &&
+      advancingVideo.after > advancingVideo.before,
+    'student video is advancing real frames',
+  )
+  check(
+    viewerInitial.videoState === 'live' &&
+      viewerInitial.peerState === 'connected' &&
+      ['connected', 'completed'].includes(viewerInitial.iceState) &&
+      /live camera/i.test(viewerInitial.badgeText),
+    `viewer reports a connected ICE media path (${viewerInitial.peerState}/${viewerInitial.iceState}/${viewerInitial.videoState})`,
   )
   check(
     viewerInitial.cameraRequests === 0,
@@ -545,17 +588,54 @@ try {
       { timeout: 30000 },
     )
     .catch(() => {})
-  const reconnectedCamera = await viewer.evaluate(() => {
+  const reconnectedCamera = await viewer.evaluate(async () => {
     const video = document.querySelector('.os-viewer-camera-video')
+    const feed = video?.closest('.os-viewer-camera-feed')
+    const before = video?.currentTime ?? -1
+    await new Promise((resolve) => setTimeout(resolve, 600))
     return {
+      hasVideo: Boolean(video),
       width: video?.videoWidth || 0,
+      height: video?.videoHeight || 0,
+      paused: video?.paused ?? null,
+      readyState: video?.readyState ?? -1,
+      before,
+      after: video?.currentTime ?? -1,
+      hasSrcObject: Boolean(video?.srcObject),
+      tracks: video?.srcObject?.getTracks?.().map((track) => ({
+        kind: track.kind,
+        readyState: track.readyState,
+        muted: track.muted,
+      })) || [],
       badge: document.querySelector('.os-viewer-camera-badge')?.textContent || '',
+      videoState: feed?.dataset.videoState || '',
+      peerState: feed?.dataset.peerState || '',
+      iceState: feed?.dataset.iceState || '',
+      mediaState: feed?.dataset.mediaState || '',
+      placeholder: document.querySelector('.os-viewer-camera-placeholder')?.innerText || '',
+      waiting: document.querySelector('.os-viewer-camera-waiting')?.innerText || '',
     }
   })
+  if (!(reconnectedCamera.width > 2 && /live/i.test(reconnectedCamera.badge))) {
+    console.log(`Reconnected camera dump: ${JSON.stringify(reconnectedCamera)}`)
+    await shot(viewer, 'viewer-reconnect-camera-missing')
+  }
   check(
     reconnectedCamera.width > 2 && /live/i.test(reconnectedCamera.badge),
     'camera stream re-establishes after the viewer reconnects',
   )
+
+  if (process.env.ORASKETCH_SMOKE_RECONNECT_ONLY === '1') {
+    await browser.close()
+    console.log('\n--- RECONNECT-ONLY RESULT ---')
+    if (errors.length === 0) {
+      console.log('Reconnect camera: all checks passed.')
+      process.exit(0)
+    }
+    console.log(`Failures (${errors.length}):`)
+    for (const error of errors.slice(0, 50)) console.log(` - ${error}`)
+    process.exit(1)
+  }
 
   // ------------------------------------------------------------------
   // Transparent SVG overlay + frame sync
@@ -896,12 +976,12 @@ try {
     }
   })
   check(
-    teacherCameraState.stopped >= 1,
-    `stopping the share releases the teacher camera (${teacherCameraState.stopped}/${teacherCameraState.total} streams stopped)`,
-  )
-  check(
     teacherCameraState.live >= 1,
     'the teacher camera preview is not stopped by ending the share',
+  )
+  check(
+    teacherCameraState.total <= 1,
+    `sharing reuses the teacher preview instead of opening a second camera (${teacherCameraState.total} stream${teacherCameraState.total === 1 ? '' : 's'})`,
   )
 
   await viewerContext.close()

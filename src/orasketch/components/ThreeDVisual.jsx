@@ -1,5 +1,6 @@
 import {
   forwardRef,
+  Suspense,
   useCallback,
   useEffect,
   useImperativeHandle,
@@ -8,206 +9,350 @@ import {
   useState,
 } from 'react'
 import { Canvas, useFrame, useThree } from '@react-three/fiber'
-import { OrbitControls } from '@react-three/drei'
+import { OrbitControls, Stars, useGLTF, useTexture } from '@react-three/drei'
 import * as THREE from 'three'
 import { Maximize2, Pause, Play, Sun } from 'lucide-react'
+import { MODEL_ASSETS, getModelAsset } from '../services/assetRegistry'
 
-const MODEL_CAMERAS = {
-  heart: {
-    position: [0, 0.15, 4.6],
-    target: [0, 0, 0],
-    minDistance: 2.6,
-    maxDistance: 8,
-  },
-  brain: {
-    position: [0, 0.45, 4.7],
-    target: [0, 0, 0],
-    minDistance: 2.6,
-    maxDistance: 8,
-  },
-  solar: {
-    position: [0, 4.6, 6.6],
-    target: [0, 0, 0],
-    minDistance: 4.2,
-    maxDistance: 12,
-  },
-  cube: {
-    position: [3.1, 2.2, 4.2],
-    target: [0, 0, 0],
-    minDistance: 2.6,
-    maxDistance: 9,
-  },
+const MODEL_CAMERAS = Object.fromEntries(
+  MODEL_ASSETS.map((asset) => [asset.id, asset.camera]),
+)
+
+const DEFAULT_CAMERA = getModelAsset('cube').camera
+
+const BASE = import.meta.env.BASE_URL || '/'
+
+const GLTF_ASSETS = Object.fromEntries(
+  MODEL_ASSETS.filter((asset) => asset.renderer === 'gltf').map((asset) => [
+    asset.id,
+    {
+      url: asset.modelPath,
+      maxSize: asset.maxSize,
+      rotation: asset.rotation,
+      materialMode: asset.materialMode || '',
+    },
+  ]),
+)
+
+// The BodyParts3D atlas ships region-segmented materials. Re-tint them to
+// tissue tones so it reads as anatomy instead of a rainbow atlas.
+const BRAIN_COLORS = {
+  'left-frontal': '#d8a893',
+  'right-frontal': '#d29f8b',
+  'left-parietal': '#cf9a85',
+  'right-parietal': '#c99581',
+  'left-temporal': '#c68f7b',
+  'right-temporal': '#c28a77',
+  'left-occipital': '#bf8673',
+  'right-occipital': '#ba826f',
+  cerebellum: '#b67e6e',
+  midbrain: '#c79b84',
+  pons: '#c29580',
+  medulla: '#b98d78',
+  'left-hippocampus': '#d6ad98',
+  'right-hippocampus': '#d2a994',
+  'left-lateral-ventricle': '#8d5b4f',
+  'right-lateral-ventricle': '#8a584c',
+  'third-ventricle': '#855347',
+  'cerebral-aqueduct': '#7f4e43',
+  'fourth-ventricle': '#88564a',
 }
 
-const DEFAULT_CAMERA = MODEL_CAMERAS.cube
+function materialKey(node, material) {
+  return String(material?.name || node?.name || '')
+    .toLowerCase()
+    .replace(/[\s_]+/g, '-')
+}
 
-function HeartModel() {
-  const geometry = useMemo(() => {
-    const shape = new THREE.Shape()
-    shape.moveTo(0, 0.62)
-    shape.bezierCurveTo(0.08, 0.9, 0.36, 1.12, 0.68, 1.1)
-    shape.bezierCurveTo(1.12, 1.07, 1.32, 0.62, 1.12, 0.24)
-    shape.bezierCurveTo(0.93, -0.13, 0.42, -0.52, 0, -0.96)
-    shape.bezierCurveTo(-0.42, -0.52, -0.93, -0.13, -1.12, 0.24)
-    shape.bezierCurveTo(-1.32, 0.62, -1.12, 1.07, -0.68, 1.1)
-    shape.bezierCurveTo(-0.36, 1.12, -0.08, 0.9, 0, 0.62)
+function GLTFModel({ variant }) {
+  const asset = GLTF_ASSETS[variant]
+  const { scene } = useGLTF(asset.url)
 
-    const geo = new THREE.ExtrudeGeometry(shape, {
-      depth: 0.54,
-      bevelEnabled: true,
-      bevelSegments: 12,
-      bevelSize: 0.11,
-      bevelThickness: 0.13,
-      curveSegments: 36,
-      steps: 1,
+  const object = useMemo(() => {
+    const clone = scene.clone(true)
+    clone.traverse((node) => {
+      if (!node.isMesh) return
+      node.frustumCulled = false
+      node.castShadow = false
+      node.receiveShadow = false
+      const materials = Array.isArray(node.material) ? node.material : [node.material]
+      const prepared = materials.map((material) => {
+        if (!material) return material
+        const next = material.clone()
+        if (asset.materialMode === 'brain') {
+          const key = materialKey(node, next)
+          next.color?.set(BRAIN_COLORS[key] || '#c99582')
+          next.roughness = 0.68
+          next.metalness = 0
+          if (key.includes('ventricle') || key.includes('aqueduct')) {
+            next.color?.set(BRAIN_COLORS[key] || '#855347')
+            next.roughness = 0.78
+          } else {
+            next.flatShading = false
+          }
+        } else if (asset.materialMode === 'heart') {
+          // The heart texture set is photographic; keep the baked albedo and
+          // normal map but tame the glTF metalness so tissue does not shine.
+          next.metalness = 0.04
+          next.roughness = 0.52
+          next.envMapIntensity = 0.7
+        } else {
+          // Car / pen / skeleton assets use baked PBR materials. Keep their
+          // authored colours and only tame over-bright metalness.
+          if (typeof next.metalness === 'number' && next.metalness > 0.7) {
+            next.metalness = 0.55
+          }
+          if (typeof next.roughness === 'number') {
+            next.roughness = Math.max(next.roughness, 0.38)
+          }
+          next.envMapIntensity = 0.9
+        }
+        next.needsUpdate = true
+        return next
+      })
+      node.material = Array.isArray(node.material) ? prepared : prepared[0]
     })
-    geo.center()
-    geo.rotateX(-0.1)
-    return geo
-  }, [])
 
-  useEffect(() => () => geometry.dispose(), [geometry])
+    clone.updateMatrixWorld(true)
+    const box = new THREE.Box3().setFromObject(clone)
+    const size = box.getSize(new THREE.Vector3())
+    const center = box.getCenter(new THREE.Vector3())
+    const scale = asset.maxSize / Math.max(size.x, size.y, size.z, 0.0001)
+    clone.scale.setScalar(scale)
+    clone.position.set(
+      -center.x * scale,
+      -center.y * scale,
+      -center.z * scale,
+    )
+    return clone
+  }, [asset, scene, variant])
+
+  useEffect(
+    () => () => {
+      object.traverse((node) => {
+        if (!node.isMesh) return
+        const materials = Array.isArray(node.material)
+          ? node.material
+          : [node.material]
+        materials.forEach((material) => material?.dispose?.())
+      })
+    },
+    [object],
+  )
 
   return (
-    <group rotation={[0, 0.25, 0]}>
-      <mesh geometry={geometry}>
-        <meshPhysicalMaterial
-          color="#e11d48"
-          roughness={0.3}
-          metalness={0.12}
-          clearcoat={0.85}
-          clearcoatRoughness={0.25}
-        />
-      </mesh>
-      <mesh geometry={geometry} scale={1.01}>
-        <meshBasicMaterial color="#fb7185" wireframe transparent opacity={0.14} />
-      </mesh>
+    <group rotation={asset.rotation}>
+      <primitive object={object} />
     </group>
   )
 }
 
-function BrainModel() {
-  const geometry = useMemo(() => {
-    const geo = new THREE.IcosahedronGeometry(1, 6)
-    const position = geo.attributes.position
-    const vertex = new THREE.Vector3()
-    for (let index = 0; index < position.count; index += 1) {
-      vertex.fromBufferAttribute(position, index)
-      const primary =
-        Math.sin(vertex.x * 6.4 + 0.6) *
-        Math.cos(vertex.y * 5.7) *
-        Math.sin(vertex.z * 6.9)
-      const secondary =
-        Math.sin(vertex.x * 12.5 + 2.1) * Math.cos(vertex.z * 11.3)
-      vertex.multiplyScalar(1 + primary * 0.055 + secondary * 0.025)
-      position.setXYZ(index, vertex.x, vertex.y, vertex.z)
-    }
-    geo.computeVertexNormals()
-    return geo
-  }, [])
-
-  useEffect(() => () => geometry.dispose(), [geometry])
-
-  return (
-    <group rotation={[0.2, 0, 0]}>
-      <mesh
-        geometry={geometry}
-        position={[-0.4, 0.06, 0]}
-        scale={[0.67, 0.58, 0.9]}
-      >
-        <meshPhysicalMaterial
-          color="#eaa2bb"
-          roughness={0.58}
-          clearcoat={0.22}
-          clearcoatRoughness={0.5}
-        />
-      </mesh>
-      <mesh
-        geometry={geometry}
-        position={[0.4, 0.06, 0]}
-        scale={[0.67, 0.58, 0.9]}
-      >
-        <meshPhysicalMaterial
-          color="#eaa2bb"
-          roughness={0.58}
-          clearcoat={0.22}
-          clearcoatRoughness={0.5}
-        />
-      </mesh>
-      <mesh position={[0, -0.37, -0.46]} scale={[0.52, 0.3, 0.4]}>
-        <sphereGeometry args={[1, 32, 24]} />
-        <meshStandardMaterial color="#cf7d9a" roughness={0.7} />
-      </mesh>
-      <mesh position={[0, -0.56, 0.02]} rotation={[0.22, 0, 0]}>
-        <cylinderGeometry args={[0.15, 0.23, 0.56, 18]} />
-        <meshStandardMaterial color="#c9829b" roughness={0.72} />
-      </mesh>
-    </group>
-  )
-}
+useGLTF.preload(GLTF_ASSETS.heart.url)
+useGLTF.preload(GLTF_ASSETS.brain.url)
+useGLTF.preload(GLTF_ASSETS.skeleton.url)
+useGLTF.preload(GLTF_ASSETS.car.url)
+useGLTF.preload(GLTF_ASSETS.pen.url)
 
 const PLANETS = [
-  { radius: 1.18, size: 0.08, color: '#cbd5e1', speed: 1.7, offset: 0.4 },
-  { radius: 1.46, size: 0.12, color: '#fbbf24', speed: 1.28, offset: 2.1 },
-  { radius: 1.78, size: 0.14, color: '#38bdf8', speed: 1.02, offset: 4.2 },
-  { radius: 2.1, size: 0.11, color: '#fb7185', speed: 0.82, offset: 1.1 },
-  { radius: 2.48, size: 0.22, color: '#f59e0b', speed: 0.52, offset: 3.4 },
+  {
+    name: 'Mercury',
+    radius: 1.12,
+    size: 0.055,
+    speed: 1.55,
+    offset: 0.4,
+    texture: '2k_mercury.jpg',
+  },
+  {
+    name: 'Venus',
+    radius: 1.38,
+    size: 0.09,
+    speed: 1.18,
+    offset: 2.2,
+    texture: '2k_venus_surface.jpg',
+  },
+  {
+    name: 'Earth',
+    radius: 1.68,
+    size: 0.095,
+    speed: 0.92,
+    offset: 4.1,
+    texture: '2k_earth_daymap.jpg',
+  },
+  {
+    name: 'Mars',
+    radius: 1.98,
+    size: 0.072,
+    speed: 0.74,
+    offset: 1.2,
+    texture: '2k_mars.jpg',
+  },
+  {
+    name: 'Jupiter',
+    radius: 2.48,
+    size: 0.23,
+    speed: 0.4,
+    offset: 3.2,
+    texture: '2k_jupiter.jpg',
+  },
+  {
+    name: 'Saturn',
+    radius: 2.98,
+    size: 0.2,
+    speed: 0.29,
+    offset: 5.1,
+    texture: '2k_saturn.jpg',
+    ring: true,
+  },
+  {
+    name: 'Uranus',
+    radius: 3.42,
+    size: 0.145,
+    speed: 0.21,
+    offset: 0.9,
+    texture: '2k_uranus.jpg',
+    axialTilt: 1.7,
+  },
+  {
+    name: 'Neptune',
+    radius: 3.8,
+    size: 0.14,
+    speed: 0.16,
+    offset: 2.8,
+    texture: '2k_neptune.jpg',
+  },
 ]
 
-function Planet({ planet }) {
-  const meshRef = useRef(null)
+function usePlanetTexture(file) {
+  const texture = useTexture(`${BASE}textures/planets/${file}`)
+  useEffect(() => {
+    texture.colorSpace = THREE.SRGBColorSpace
+    texture.anisotropy = 8
+    texture.needsUpdate = true
+  }, [texture])
+  return texture
+}
 
-  useFrame(({ clock }) => {
-    if (!meshRef.current) return
-    const angle = clock.getElapsedTime() * planet.speed + planet.offset
-    meshRef.current.position.set(
-      Math.cos(angle) * planet.radius,
-      0,
-      Math.sin(angle) * planet.radius,
-    )
-  })
-
+function SaturnRing({ radius }) {
+  const texture = usePlanetTexture('2k_saturn_ring_alpha.png')
   return (
-    <mesh ref={meshRef}>
-      <sphereGeometry args={[planet.size, 28, 20]} />
-      <meshStandardMaterial
-        color={planet.color}
-        roughness={0.55}
-        metalness={0.05}
+    <mesh rotation={[-Math.PI / 2, 0, 0.42]}>
+      <ringGeometry args={[radius * 1.35, radius * 2.35, 128]} />
+      <meshBasicMaterial
+        map={texture}
+        transparent
+        opacity={0.95}
+        side={THREE.DoubleSide}
+        depthWrite={false}
       />
     </mesh>
   )
 }
 
+function Planet({ planet }) {
+  const groupRef = useRef(null)
+  const meshRef = useRef(null)
+  const texture = usePlanetTexture(planet.texture)
+
+  useFrame(({ clock }, delta) => {
+    if (!groupRef.current) return
+    const angle = clock.getElapsedTime() * planet.speed * 0.35 + planet.offset
+    groupRef.current.position.set(
+      Math.cos(angle) * planet.radius,
+      0,
+      Math.sin(angle) * planet.radius,
+    )
+    if (meshRef.current) {
+      meshRef.current.rotation.y += Math.min(delta, 0.05) * 0.8
+    }
+  })
+
+  return (
+    <group ref={groupRef}>
+      <mesh ref={meshRef} rotation={[0, 0, planet.axialTilt || 0]}>
+        <sphereGeometry args={[planet.size, 48, 32]} />
+        <meshStandardMaterial map={texture} roughness={0.82} metalness={0.02} />
+      </mesh>
+      {planet.ring && <SaturnRing radius={planet.size} />}
+    </group>
+  )
+}
+
+function OrbitLine({ radius }) {
+  const geometry = useMemo(() => {
+    const points = []
+    for (let index = 0; index <= 180; index += 1) {
+      const angle = (index / 180) * Math.PI * 2
+      points.push(
+        new THREE.Vector3(
+          Math.cos(angle) * radius,
+          0,
+          Math.sin(angle) * radius,
+        ),
+      )
+    }
+    return new THREE.BufferGeometry().setFromPoints(points)
+  }, [radius])
+
+  useEffect(() => () => geometry.dispose(), [geometry])
+
+  return (
+    <line geometry={geometry}>
+      <lineBasicMaterial
+        color="#7dd3fc"
+        transparent
+        opacity={0.24}
+        depthWrite={false}
+      />
+    </line>
+  )
+}
+
+function SunGlow() {
+  const texture = useMemo(() => {
+    const canvas = document.createElement('canvas')
+    canvas.width = 256
+    canvas.height = 256
+    const context = canvas.getContext('2d')
+    const gradient = context.createRadialGradient(128, 128, 8, 128, 128, 128)
+    gradient.addColorStop(0, 'rgba(255, 241, 176, 0.9)')
+    gradient.addColorStop(0.28, 'rgba(251, 191, 36, 0.45)')
+    gradient.addColorStop(1, 'rgba(251, 146, 60, 0)')
+    context.fillStyle = gradient
+    context.fillRect(0, 0, 256, 256)
+    const next = new THREE.CanvasTexture(canvas)
+    next.colorSpace = THREE.SRGBColorSpace
+    return next
+  }, [])
+
+  useEffect(() => () => texture.dispose(), [texture])
+
+  return (
+    <sprite scale={[3.6, 3.6, 1]}>
+      <spriteMaterial
+        map={texture}
+        transparent
+        depthWrite={false}
+        blending={THREE.AdditiveBlending}
+      />
+    </sprite>
+  )
+}
+
 function SolarSystemModel() {
+  const sunTexture = usePlanetTexture('2k_sun.jpg')
   return (
     <group rotation={[0, 0.2, 0]} scale={0.94}>
       <mesh>
-        <sphereGeometry args={[0.52, 40, 30]} />
-        <meshStandardMaterial
-          color="#fbbf24"
-          emissive="#f59e0b"
-          emissiveIntensity={2.1}
-          roughness={0.35}
-        />
+        <sphereGeometry args={[0.58, 64, 48]} />
+        <meshBasicMaterial map={sunTexture} toneMapped={false} />
       </mesh>
-      <pointLight color="#fbbf24" intensity={5} distance={9} />
+      <SunGlow />
+      <pointLight color="#fbbf24" intensity={4.5} distance={12} decay={2} />
       {PLANETS.map((planet) => (
-        <mesh
-          key={`orbit-${planet.radius}`}
-          rotation={[-Math.PI / 2, 0, 0]}
-        >
-          <ringGeometry args={[planet.radius - 0.006, planet.radius + 0.006, 96]} />
-          <meshBasicMaterial
-            color="#94a3b8"
-            transparent
-            opacity={0.35}
-            side={THREE.DoubleSide}
-          />
-        </mesh>
+        <OrbitLine key={`orbit-${planet.name}`} radius={planet.radius} />
       ))}
       {PLANETS.map((planet) => (
-        <Planet key={`planet-${planet.radius}`} planet={planet} />
+        <Planet key={planet.name} planet={planet} />
       ))}
     </group>
   )
@@ -244,10 +389,9 @@ function CubeModel() {
 }
 
 function modelNode(model) {
-  if (model === 'heart') return <HeartModel />
-  if (model === 'brain') return <BrainModel />
   if (model === 'solar') return <SolarSystemModel />
-  return <CubeModel />
+  if (model === 'cube' || !GLTF_ASSETS[model]) return <CubeModel />
+  return <GLTFModel variant={model} />
 }
 
 function CameraRig({ config, controlsRef, rigRef }) {
@@ -283,8 +427,100 @@ function CameraRig({ config, controlsRef, rigRef }) {
         camera.position.copy(target.clone().add(direction.setLength(nextLength)))
         controls?.update()
       },
+      getCamera: () => {
+        const target = controlsRef.current?.target
+        return {
+          position: [camera.position.x, camera.position.y, camera.position.z].map(
+            roundCameraValue,
+          ),
+          target: target
+            ? [target.x, target.y, target.z].map(roundCameraValue)
+            : config.target.map(roundCameraValue),
+        }
+      },
     }),
     [apply, camera, config, controlsRef],
+  )
+
+  return null
+}
+
+function roundCameraValue(value) {
+  return Number(value.toFixed(3))
+}
+
+/**
+ * Apply the teacher's orbit/zoom camera without rebuilding the scene when the
+ * student receives a new shared model state.
+ */
+function ViewCameraSync({ viewCamera, controlsRef }) {
+  const { camera } = useThree()
+
+  useEffect(() => {
+    const position = viewCamera?.position
+    const target = viewCamera?.target
+    if (!Array.isArray(position) || !Array.isArray(target)) return
+    if (
+      position.length < 3 ||
+      target.length < 3 ||
+      !position.slice(0, 3).every(Number.isFinite) ||
+      !target.slice(0, 3).every(Number.isFinite)
+    ) {
+      return
+    }
+    camera.position.set(position[0], position[1], position[2])
+    if (controlsRef.current) {
+      controlsRef.current.target.set(target[0], target[1], target[2])
+      controlsRef.current.update()
+    } else {
+      camera.lookAt(target[0], target[1], target[2])
+    }
+  }, [camera, controlsRef, viewCamera])
+
+  return null
+}
+
+/**
+ * Report orbit/zoom changes at a gentle rate so the viewer follows the
+ * teacher's camera without flooding the signaling socket.
+ */
+function CameraReporter({ controlsRef, onChange }) {
+  const { camera } = useThree()
+  const lastSignatureRef = useRef('')
+  const signatureRef = useRef('')
+  const timerRef = useRef(null)
+
+  const flush = useCallback(() => {
+    timerRef.current = null
+    if (signatureRef.current === lastSignatureRef.current) return
+    lastSignatureRef.current = signatureRef.current
+    onChange?.()
+  }, [onChange])
+
+  useFrame(() => {
+    const target = controlsRef.current?.target
+    signatureRef.current = [
+      camera.position.x,
+      camera.position.y,
+      camera.position.z,
+      target?.x ?? 0,
+      target?.y ?? 0,
+      target?.z ?? 0,
+    ]
+      .map(roundCameraValue)
+      .join('|')
+    if (signatureRef.current === lastSignatureRef.current) return
+    if (!timerRef.current) {
+      timerRef.current = window.setTimeout(flush, 140)
+    }
+  })
+
+  useEffect(
+    () => () => {
+      if (timerRef.current) window.clearTimeout(timerRef.current)
+      timerRef.current = null
+    },
+    [],
   )
 
   return null
@@ -297,6 +533,7 @@ const ThreeDVisual = forwardRef(function ThreeDVisual(
     initialAutoRotate,
     lightIntensity,
     viewRotation,
+    viewCamera,
     onStateChange,
     compact = false,
   },
@@ -333,18 +570,26 @@ const ThreeDVisual = forwardRef(function ThreeDVisual(
     )
   }, [viewRotation, model])
 
+  const snapshotState = useCallback(
+    (nextSpinning = spinning, nextLight = light) => {
+      const rotation = groupRef.current?.rotation
+      return {
+        autoRotate: nextSpinning,
+        lightIntensity: nextLight,
+        rotation: rotation
+          ? [rotation.x, rotation.y, rotation.z].map((value) =>
+              Number(value.toFixed(4)),
+            )
+          : [0, 0, 0],
+        camera: rigRef.current?.getCamera?.() || null,
+      }
+    },
+    [light, spinning],
+  )
+
   const emitState = useCallback(() => {
-    const rotation = groupRef.current?.rotation
-    onStateChange?.({
-      autoRotate: spinning,
-      lightIntensity: light,
-      rotation: rotation
-        ? [rotation.x, rotation.y, rotation.z].map((value) =>
-            Number(value.toFixed(4)),
-          )
-        : [0, 0, 0],
-    })
-  }, [light, onStateChange, spinning])
+    onStateChange?.(snapshotState())
+  }, [onStateChange, snapshotState])
 
   useEffect(() => {
     emitState()
@@ -354,40 +599,24 @@ const ThreeDVisual = forwardRef(function ThreeDVisual(
     if (groupRef.current) groupRef.current.rotation.set(0, 0, 0)
     rigRef.current?.reset()
     setSpinning(false)
-    onStateChange?.({
-      autoRotate: false,
-      lightIntensity: light,
-      rotation: [0, 0, 0],
-    })
-  }, [light, onStateChange])
+    onStateChange?.(snapshotState(false, light))
+  }, [light, onStateChange, snapshotState])
 
   const toggleSpin = useCallback(() => {
     setSpinning((current) => {
       const next = !current
-      const rotation = groupRef.current?.rotation
-      onStateChange?.({
-        autoRotate: next,
-        lightIntensity: light,
-        rotation: rotation
-          ? [rotation.x, rotation.y, rotation.z]
-          : [0, 0, 0],
-      })
+      onStateChange?.(snapshotState(next, light))
       return next
     })
-  }, [light, onStateChange])
+  }, [light, onStateChange, snapshotState])
 
   const cycleLight = useCallback(() => {
     setLight((current) => {
       const next = current >= 1.4 ? 0.65 : current >= 0.9 ? 1.45 : 1
-      const rotation = groupRef.current?.rotation
-      onStateChange?.({
-        autoRotate: spinning,
-        lightIntensity: next,
-        rotation: rotation ? [rotation.x, rotation.y, rotation.z] : [0, 0, 0],
-      })
+      onStateChange?.(snapshotState(spinning, next))
       return next
     })
-  }, [onStateChange, spinning])
+  }, [onStateChange, snapshotState, spinning])
 
   useImperativeHandle(
     ref,
@@ -403,19 +632,9 @@ const ThreeDVisual = forwardRef(function ThreeDVisual(
       },
       resetModel: resetView,
       toggleAutoRotate: toggleSpin,
-      getState: () => ({
-        autoRotate: spinning,
-        lightIntensity: light,
-        rotation: groupRef.current
-          ? [
-              groupRef.current.rotation.x,
-              groupRef.current.rotation.y,
-              groupRef.current.rotation.z,
-            ]
-          : [0, 0, 0],
-      }),
+      getState: () => snapshotState(),
     }),
-    [emitState, light, resetView, spinning, toggleSpin],
+    [emitState, resetView, snapshotState, toggleSpin],
   )
 
   const lightLabel =
@@ -451,8 +670,22 @@ const ThreeDVisual = forwardRef(function ThreeDVisual(
         <pointLight position={[0, 1, 4]} intensity={0.55 * light} />
 
         <group ref={groupRef}>
-          <SpinGroup spinning={spinning}>{modelNode(model)}</SpinGroup>
+          <Suspense fallback={null}>
+            <SpinGroup spinning={spinning}>{modelNode(model)}</SpinGroup>
+          </Suspense>
         </group>
+
+        {model === 'solar' && (
+          <Stars
+            radius={80}
+            depth={50}
+            count={1600}
+            factor={2.6}
+            saturation={0}
+            fade
+            speed={0.4}
+          />
+        )}
 
         <OrbitControls
           ref={controlsRef}
@@ -470,6 +703,8 @@ const ThreeDVisual = forwardRef(function ThreeDVisual(
           controlsRef={controlsRef}
           rigRef={rigRef}
         />
+        <ViewCameraSync viewCamera={viewCamera} controlsRef={controlsRef} />
+        <CameraReporter controlsRef={controlsRef} onChange={emitState} />
       </Canvas>
 
       <div className="os-3d-toolbar">

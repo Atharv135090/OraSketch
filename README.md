@@ -40,6 +40,37 @@ npm run build
 npm run preview
 ```
 
+## Phone sharing over Wi-Fi
+
+Start the backend and Vite dev server, open `/orasketch/session`, start the
+camera, then choose **Share session** and scan the QR code with a phone on the
+same Wi-Fi network.
+
+On Windows, the browser also needs inbound UDP to receive WebRTC video. If the
+phone joins and whiteboard updates arrive but the camera stays black, allow the
+browser through Windows Firewall once (approve the UAC prompt):
+
+```powershell
+powershell -ExecutionPolicy Bypass -File scripts\orasketch-allow-lan-media.ps1
+```
+
+Remove those rules later with `-Remove`. If media still does not connect, the
+student viewer shows `Peer … · ICE …` under the waiting state and writes
+`[OraSketch WebRTC viewer]` diagnostics to the browser console.
+
+On restrictive networks (guest Wi-Fi, mobile hotspots, corporate firewalls)
+configure a TURN relay for the backend. The frontend fetches the ICE server list
+from `/api/share/ice`, so no rebuild is needed:
+
+```env
+ORASKETCH_TURN_URLS=turn:turn.example.org:3478?transport=udp,turn:turn.example.org:3478?transport=tcp
+ORASKETCH_TURN_USERNAME=user
+ORASKETCH_TURN_CREDENTIAL=pass
+```
+
+`ORASKETCH_ICE_SERVERS` accepts a complete JSON array of `RTCIceServer` objects
+instead, and `VITE_ORASKETCH_ICE_SERVERS` overrides everything at build time.
+
 ## Backend
 
 See `backend/README.md` for full instructions.

@@ -61,14 +61,23 @@ async def search_images(query: str, limit: int = 6) -> list[dict]:
                     "&generator=search"
                     f"&gsrsearch={quote(query + ' filetype:bitmap')}"
                     "&gsrnamespace=6&gsrlimit=12"
-                    "&prop=imageinfo&iiprop=url|thumburl|mime&iiurlwidth=1200"
+                    "&prop=imageinfo&iiprop=url|thumburl|mime|size&iiurlwidth=1600"
                 )
                 response = await client.get(commons_url)
                 if response.status_code < 400:
                     pages = response.json().get("query", {}).get("pages", {})
                     for page in pages.values():
                         info = (page.get("imageinfo") or [{}])[0]
-                        image_url = info.get("thumburl") or info.get("url") or ""
+                        # Prefer the original bitmap when it is small enough to
+                        # serve unmodified; otherwise use a high-resolution thumb.
+                        mime = info.get("mime", "")
+                        byte_size = info.get("size") or 0
+                        original = info.get("url") or ""
+                        thumbnail = info.get("thumburl") or ""
+                        if mime in {"image/jpeg", "image/png", "image/webp"} and byte_size <= 8 * 1024 * 1024:
+                            image_url = original or thumbnail
+                        else:
+                            image_url = thumbnail or original
                         if not _is_usable(image_url):
                             continue
                         if any(existing["url"] == image_url for existing in images):
